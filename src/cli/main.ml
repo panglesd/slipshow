@@ -118,41 +118,31 @@ module Serve = struct
     let output = Utils.output_of_input ~ext:"html" output input in
     let* input, output = Compile.force_file_io input output in
     let ports =
-      match port with None -> ports | Some p -> Common_types.Ranges.List [ p ]
+      match port with
+      | None -> ports
+      | Some p -> Common_types.Ranges.Singleton p :: ports
     in
     Run.serve ~input ~output ~ports |> handle_error
 
   let port =
-    let doc = "Which port to use. Take precedence over --ports." in
+    let doc = "Which port to use." in
     Arg.(value & opt (some int) None & info ~docv:"PORT" ~doc [ "port"; "p" ])
 
   let ports =
     let doc =
-      "Which ports to try. First one available is used. Either 'START..END' \
-       for a range of ports to try, or a comma-separated list."
+      "Which ports to try. First one (after --port) available is used. A \
+       comma-separated list of PORT or START..END range."
     in
     let port_arg =
-      let int_list = Arg.(list int) in
-      let docv = Printf.sprintf "INT..INT or %s" (Arg.Conv.docv int_list) in
-      let parser s =
-        let fallback () =
-          match Arg.Conv.parser int_list s with
-          | Ok s -> Ok (Common_types.Ranges.List s)
-          | Error _ -> Error (Printf.sprintf "Could not match with %s" docv)
-        in
-        match String.split_on_char '.' s with
-        | [ i; ""; j ] -> (
-            match (int_of_string_opt i, int_of_string_opt j) with
-            | Some i, Some j when i <= j ->
-                Ok (Common_types.Ranges.Range (i, j))
-            | Some _, Some _ -> Error "In P1..P2 P1 has to be smaller than P2"
-            | _ -> fallback ())
-        | _ -> fallback ()
+      let range =
+        let docv = Common_types.Ranges.docv in
+        let pp = Common_types.Ranges.pp_range in
+        let parser = Common_types.Ranges.parse_range in
+        Arg.Conv.make ~docv ~parser ~pp ()
       in
-      let pp = Common_types.Ranges.pp in
-      Arg.Conv.make ~docv ~parser ~pp ()
+      Arg.list range
     in
-    let default = Common_types.Ranges.Range (8080, 8180) in
+    let default = [ Common_types.Ranges.Range (8080, 8180) ] in
     Arg.(value & opt port_arg default & info ~docv:"PORTS" ~doc [ "ports" ])
 
   let term =
