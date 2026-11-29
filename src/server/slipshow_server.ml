@@ -68,7 +68,7 @@ let do_serve ~ports entry_point
         server_promise
     | Error () ->
         Logs.err (fun m ->
-            m "Ports %a are already used, use --ports to specify others."
+            m "Port(s) %a are already used, use --port to specify other(s)."
               Common_types.Ranges.pp ports);
         Lwt.return_unit
   in

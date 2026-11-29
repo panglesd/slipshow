@@ -2,15 +2,20 @@ type range = Singleton of int | Range of int * int
 type t = range list
 
 let parse_range s =
+  let error = Error "Could not match with INT or INT..INT" in
   match String.split_on_char '.' s with
   | [ i; ""; j ] -> (
       match (int_of_string_opt i, int_of_string_opt j) with
       | Some i, Some j when i <= j -> Ok (Range (i, j))
-      | Some _, Some _ -> Error "In P1..P2 P1 has to be smaller than P2"
-      | _ -> Error "Could not match with INT or INT..INT")
-  | _ -> Error "Could not match with INT or INT..INT"
+      | Some _, Some _ ->
+          Error "In START..END, START has to be smaller than (or equal to) END"
+      | _ -> error)
+  | [ i ] -> (
+      match int_of_string_opt i with Some i -> Ok (Singleton i) | _ -> error)
+  | _ -> error
 
 let docv = "INT..INT or INT"
+let docvl = docv ^ "[,…]"
 
 let pp_range ppf = function
   | Singleton n -> Format.fprintf ppf "%d" n
