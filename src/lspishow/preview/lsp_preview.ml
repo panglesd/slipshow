@@ -12,4 +12,5 @@ let initialize ~ports ~send_info ~to_lsp_server roots =
   | Error () ->
       send_info "Tried ports %a, none of them appeared usable"
         Common_types.Ranges.pp ports
-  | Ok port -> send_info "Starting preview server on port %d" port
+  | Ok (port, _server_promise) ->
+      send_info "Starting preview server on port %d" port
