@@ -205,8 +205,7 @@ let do_serve ~ports ~to_lsp_server (roots : roots) =
     in
     Lwt.catch dream (fun exn ->
         match exn with
-        | Unix.Unix_error (Unix.EADDRINUSE, _, _) ->
-            Lwt.return (Error `Addr_in_use)
+        | Unix.Unix_error (e, _, _) -> Lwt.return (Error e)
         | exn -> Lwt.reraise exn)
   in
   let res, return = Lwt.wait () in
@@ -224,7 +223,7 @@ let do_serve ~ports ~to_lsp_server (roots : roots) =
         let* dream_promise = dream_promise in
         match dream_promise with
         | Ok () -> Lwt.return ()
-        | Error `Addr_in_use ->
+        | Error _e ->
             Lwt.cancel to_cancel;
             loop ports)
   in
