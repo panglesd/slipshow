@@ -182,35 +182,50 @@ let polling (roots, _get_roots) ~to_lsp_server req =
                 notify msg
           | GotoLoc _ | Save_gui_position _ -> pong ()))
 
-let do_serve ~port ~to_lsp_server (roots : roots) =
+let do_serve ~ports ~to_lsp_server (roots : roots) =
+  let open Lwt.Syntax in
   let can_gui = Option.is_some to_lsp_server in
   let () = if Sys.unix then Sys.(set_signal sigpipe Signal_ignore) in
   (* We need this, otherwise the program is killed when sending a long string to
      a closed connection... See https://github.com/aantron/dream/issues/378 *)
-
-  Logs.app (fun m ->
-      m
-        "Visit http://127.0.0.1:%d to view your presentation, with \
-         auto-reloading on file changes."
-        port);
-  (* We serve on [127.0.0.1] since in musl libc library, localhost would trigger
-     a DNS request (which might not resolve) *)
-  let dream () =
-    let open Lwt.Syntax in
-    let+ () =
-      Dream.serve ~port ~interface:"127.0.0.1"
-      (* @@ Dream.logger *)
-      @@ Dream.router
-           [
-             Dream.get "/" (home_page can_gui roots);
-             Dream.get "/preview/**" (preview can_gui roots);
-             Dream.post "/polling/**" (polling roots ~to_lsp_server);
-           ]
+  let serve port =
+    let dream () =
+      let open Lwt.Syntax in
+      let+ () =
+        Dream.serve ~port ~interface:"127.0.0.1"
+        (* @@ Dream.logger *)
+        @@ Dream.router
+             [
+               Dream.get "/" (home_page can_gui roots);
+               Dream.get "/preview/**" (preview can_gui roots);
+               Dream.post "/polling/**" (polling roots ~to_lsp_server);
+             ]
+      in
+      Ok ()
     in
-    Ok ()
+    Lwt.catch dream (fun exn ->
+        match exn with
+        | Unix.Unix_error (Unix.EADDRINUSE, _, _) ->
+            Lwt.return (Error `Addr_in_use)
+        | exn -> Lwt.reraise exn)
   in
-  Lwt.catch dream (fun exn ->
-      match exn with
-      | Unix.Unix_error (Unix.EADDRINUSE, _, _) ->
-          Lwt.return (Error `Addr_in_use)
-      | exn -> Lwt.reraise exn)
+  let res, return = Lwt.wait () in
+  let rec loop ports =
+    match ports with
+    | [] ->
+        Lwt.wakeup return (Error ());
+        Lwt.return ()
+    | port :: ports -> (
+        let to_cancel =
+          let+ () = Lwt_unix.sleep 1.0 in
+          Lwt.wakeup return (Ok port)
+        in
+        let* try_port = serve port in
+        match try_port with
+        | Ok () -> Lwt.return ()
+        | Error `Addr_in_use ->
+            Lwt.cancel to_cancel;
+            loop ports)
+  in
+  let () = Lwt.async @@ fun () -> loop ports in
+  res
