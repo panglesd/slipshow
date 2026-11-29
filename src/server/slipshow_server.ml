@@ -65,11 +65,13 @@ let do_serve ~ports entry_point
               "Visit http://127.0.0.1:%d to view your presentation, with \
                auto-reloading on file changes."
               port);
-        server_promise
+        let+ () = server_promise in
+        Ok ()
     | Error () ->
-        Logs.err (fun m ->
-            m "Port(s) %a are already used, use --port to specify other(s)."
-              Common_types.Ranges.pp ports);
-        Lwt.return_unit
+        Lwt.return_error
+          (`Msg
+             (Format.asprintf
+                "Port(s) %a are already used, use --port to specify other(s)."
+                Common_types.Ranges.pp ports))
   in
-  Lwt.pick [ dream; wac ]
+  Lwt.pick [ dream; Lwt.map Result.ok wac ]

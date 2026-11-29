@@ -21,7 +21,7 @@ val do_serve :
   ( (Slipshow.Ast.units * Diagnosis.t list) * Fpath.set,
     [ `Msg of string ] )
   result) ->
-  unit Lwt.t
+  (unit, [ `Msg of string ]) result Lwt.t
 
 val do_watch :
   Fpath.t -> (unit -> (Fpath.Set.t, [ `Msg of string ]) result) -> unit
