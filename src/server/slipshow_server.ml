@@ -71,7 +71,7 @@ let do_serve ~ports entry_point
         Lwt.return_error
           (`Msg
              (Format.asprintf
-                "Port(s) %a are already used, use --port to specify other(s)."
+                "Port(s) %a could not be used, use --port to specify other(s)."
                 Common_types.Ranges.pp ports))
   in
   Lwt.pick [ dream; Lwt.map Result.ok wac ]

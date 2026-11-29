@@ -14,3 +14,12 @@ let initialize ~ports ~send_info ~to_lsp_server roots =
         Common_types.Ranges.pp ports
   | Ok (port, _server_promise) ->
       send_info "Starting preview server on port %d" port
+
+let saved_res = ref None
+
+let initialize ~ports ~send_info ~to_lsp_server roots =
+  match !saved_res with
+  | None ->
+      let res = initialize ~ports ~send_info ~to_lsp_server roots in
+      saved_res := Some res
+  | Some res -> res
