@@ -5,6 +5,8 @@
 ## Added
 
 - Screenshot-based regression tests (#286)
+- Port ranges in `--port` and a default `8080..8180` that makes it fail less
+  often. Adds port option in `lsp` subcommand. (#294)
 
 ## Fixed
 
