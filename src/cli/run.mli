@@ -9,6 +9,7 @@ val serve :
   input:Fpath.t ->
   output:Fpath.t ->
   ports:Common_types.Ranges.t ->
+  interface:string ->
   (unit, [ `Msg of string ]) result
 
 val markdown_compile :

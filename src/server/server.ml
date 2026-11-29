@@ -182,7 +182,7 @@ let polling (roots, _get_roots) ~to_lsp_server req =
                 notify msg
           | GotoLoc _ | Save_gui_position _ -> pong ()))
 
-let do_serve ~ports ~to_lsp_server (roots : roots) =
+let do_serve ~interface ~ports ~to_lsp_server (roots : roots) =
   let open Lwt.Syntax in
   let can_gui = Option.is_some to_lsp_server in
   let () = if Sys.unix then Sys.(set_signal sigpipe Signal_ignore) in
@@ -192,9 +192,7 @@ let do_serve ~ports ~to_lsp_server (roots : roots) =
     let dream () =
       let open Lwt.Syntax in
       let+ () =
-        (* We serve on [127.0.0.1] since in musl libc library, localhost would
-           trigger a DNS request (which might not resolve) *)
-        Dream.serve ~port ~interface:"127.0.0.1"
+        Dream.serve ~port ~interface
         (* @@ Dream.logger *)
         @@ Dream.router
              [
