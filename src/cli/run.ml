@@ -101,9 +101,7 @@ let serve ~input ~output ~ports =
     let+ res = res in
     (res, war)
   in
-  let () = Lwt_main.run @@ Slipshow_server.do_serve ~ports input compile in
-  (* [do_serve] never ends! *)
-  Ok ()
+  Lwt_main.run @@ Slipshow_server.do_serve ~ports input compile
 
 let markdown_compile ~input ~output =
   let parent, file =
