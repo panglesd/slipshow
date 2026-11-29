@@ -114,21 +114,52 @@ end
 module Serve = struct
   let ( let* ) = Result.bind
 
-  let serve ~port ~compile_args:{ Compile_args.input; output } =
+  let serve ~port ~ports ~compile_args:{ Compile_args.input; output } =
     let output = Utils.output_of_input ~ext:"html" output input in
     let* input, output = Compile.force_file_io input output in
-    Run.serve ~input ~output ~port |> handle_error
+    let ports =
+      match port with None -> ports | Some p -> Common_types.Ranges.List [ p ]
+    in
+    Run.serve ~input ~output ~ports |> handle_error
 
   let port =
-    let doc = "Which port to use." in
-    Arg.(value & opt int 8080 & info ~docv:"PORT" ~doc [ "port"; "p" ])
+    let doc = "Which port to use. Take precedence over --ports." in
+    Arg.(value & opt (some int) None & info ~docv:"PORT" ~doc [ "port"; "p" ])
+
+  let ports =
+    let doc =
+      "Which ports to try. First one available is used. Either 'START..RANGE' \
+       for a range of ports to try, or a comma-separated list."
+    in
+    let port_arg =
+      let int_list = Arg.(list int) in
+      let docv = Printf.sprintf "INT...INT or %s" (Arg.Conv.docv int_list) in
+      let parser s =
+        let fallback () =
+          match Arg.Conv.parser int_list s with
+          | Ok s -> Ok (Common_types.Ranges.List s)
+          | Error _ -> Error (Printf.sprintf "Could not match with %s" docv)
+        in
+        match String.split_on_char '.' s with
+        | [ i; ""; j ] -> (
+            match (int_of_string_opt i, int_of_string_opt j) with
+            | Some i, Some j -> Ok (Common_types.Ranges.Range (i, j))
+            | _ -> fallback ())
+        | _ -> fallback ()
+      in
+      let pp = Common_types.Ranges.pp in
+      Arg.Conv.make ~docv ~parser ~pp ()
+    in
+    let default = Common_types.Ranges.Range (8080, 8180) in
+    Arg.(value & opt port_arg default & info ~docv:"PORTS" ~doc [ "ports" ])
 
   let term =
     let open Term.Syntax in
     let+ compile_args = Compile_args.term
     and+ () = setup_log
-    and+ port = port in
-    serve ~port ~compile_args
+    and+ port = port
+    and+ ports = ports in
+    serve ~port ~ports ~compile_args
 
   let cmd =
     let doc =
@@ -191,15 +222,9 @@ module Lsp = struct
     in
     Arg.(value & flag & info ~doc [ "stdio" ])
 
-  let ports =
-    let doc = "Which ports to try. First one available is used." in
-    let default = List.init 50 (( + ) 8080) in
-    Arg.(
-      value & opt (list int) default & info ~docv:"PORT" ~doc [ "port"; "p" ])
-
   let term =
     let open Term.Syntax in
-    let+ () = Term.const () and+ _ = stdio and+ ports = ports in
+    let+ () = Term.const () and+ _ = stdio and+ ports = Serve.ports in
     let module Lsp =
       Lspishow.Make
         (Linol_lwt.IO_lwt)

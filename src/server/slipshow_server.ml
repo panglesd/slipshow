@@ -31,16 +31,10 @@ let generate_version () =
 
 module Server = Server
 
-let do_serve ~port entry_point
+let do_serve ~ports entry_point
     (compile :
       unit -> ((Slipshow.Ast.units * Diagnosis.t list) * Fpath.set, _) result) =
-  let () = if Sys.unix then Sys.(set_signal sigpipe Signal_ignore) in
-  (* We need this, otherwise the program is killed when sending a long string to
-     a closed connection... See https://github.com/aantron/dream/issues/378 *)
-
   let condition = Lwt_condition.create () in
-  Lwt_main.run
-  @@
   let content = ref None in
   let callback () =
     let res = compile () in
@@ -60,14 +54,21 @@ let do_serve ~port entry_point
   let dream =
     let open Lwt.Syntax in
     let+ res =
-      Server.do_serve ~to_lsp_server:None ~port
+      Server.do_serve ~to_lsp_server:None
+        ~ports:(Common_types.Ranges.to_list ports)
         ((fun _ -> !content), fun () -> [ Fpath.v "-" ])
     in
     match res with
-    | Ok () -> ()
-    | Error `Addr_in_use ->
+    | Ok port ->
+        Logs.app (fun m ->
+            m
+              "Visit http://127.0.0.1:%d to view your presentation, with \
+               auto-reloading on file changes."
+              port)
+    | Error () ->
         Logs.err (fun m ->
-            m "Port %d is already used, use --port to specify another." port);
+            m "Ports %a are already used, use --ports to specify others."
+              Common_types.Ranges.pp ports);
         ()
   in
   Lwt.pick [ dream; wac ]
