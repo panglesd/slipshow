@@ -1,10 +1,10 @@
 open Lwt.Syntax
 
-let initialize ~ports ~send_info ~to_lsp_server roots =
+let initialize ~ports ~interface ~send_info ~to_lsp_server roots =
   Lwt.async @@ fun () ->
   let send_info fmt = Format.kasprintf send_info fmt in
   let+ res =
-    Slipshow_server.Server.do_serve
+    Slipshow_server.Server.do_serve ~interface
       ~ports:(Common_types.Ranges.to_list ports)
       ~to_lsp_server:(Some to_lsp_server) roots
   in
@@ -18,9 +18,9 @@ let initialize ~ports ~send_info ~to_lsp_server roots =
 
 let saved_res = ref None
 
-let initialize ~ports ~send_info ~to_lsp_server roots =
+let initialize ~ports ~interface ~send_info ~to_lsp_server roots =
   match !saved_res with
   | None ->
-      let res = initialize ~ports ~send_info ~to_lsp_server roots in
+      let res = initialize ~ports ~interface ~send_info ~to_lsp_server roots in
       saved_res := Some res
   | Some res -> res

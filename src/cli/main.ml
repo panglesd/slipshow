@@ -114,10 +114,10 @@ end
 module Serve = struct
   let ( let* ) = Result.bind
 
-  let serve ~ports ~compile_args:{ Compile_args.input; output } =
+  let serve ~ports ~interface ~compile_args:{ Compile_args.input; output } =
     let output = Utils.output_of_input ~ext:"html" output input in
     let* input, output = Compile.force_file_io input output in
-    Run.serve ~input ~output ~ports |> handle_error
+    Run.serve ~input ~output ~ports ~interface |> handle_error
 
   let ports =
     let doc =
@@ -138,12 +138,21 @@ module Serve = struct
     let docv = Common_types.Ranges.docvl in
     Arg.(value & opt port_arg default & info ~docv ~doc [ "port"; "p" ])
 
+  let interface =
+    let doc = "On which interface to listen." in
+    (* We serve on [127.0.0.1] by default since in musl libc library, localhost
+       would trigger a DNS request (which might not resolve) *)
+    let default = "127.0.0.1" in
+    let docv = "INTERFACE" in
+    Arg.(value & opt string default & info ~docv ~doc [ "interface" ])
+
   let term =
     let open Term.Syntax in
     let+ compile_args = Compile_args.term
     and+ () = setup_log
-    and+ ports = ports in
-    serve ~ports ~compile_args
+    and+ ports = ports
+    and+ interface = interface in
+    serve ~ports ~compile_args ~interface
 
   let cmd =
     let doc =
@@ -208,13 +217,16 @@ module Lsp = struct
 
   let term =
     let open Term.Syntax in
-    let+ () = Term.const () and+ _ = stdio and+ ports = Serve.ports in
+    let+ () = Term.const ()
+    and+ _ = stdio
+    and+ ports = Serve.ports
+    and+ interface = Serve.interface in
     let module Lsp =
       Lspishow.Make
         (Linol_lwt.IO_lwt)
         (struct
           let sleep = Lwt_unix.sleep
-          let start_preview = Lsp_preview.initialize ~ports
+          let start_preview = Lsp_preview.initialize ~ports ~interface
         end)
     in
     let server = new Lsp.lsp_server in

@@ -31,7 +31,7 @@ let generate_version () =
 
 module Server = Server
 
-let do_serve ~ports entry_point
+let do_serve ~ports ~interface entry_point
     (compile :
       unit -> ((Slipshow.Ast.units * Diagnosis.t list) * Fpath.set, _) result) =
   let condition = Lwt_condition.create () in
@@ -54,7 +54,7 @@ let do_serve ~ports entry_point
   let dream =
     let open Lwt.Syntax in
     let* res =
-      Server.do_serve ~to_lsp_server:None
+      Server.do_serve ~interface ~to_lsp_server:None
         ~ports:(Common_types.Ranges.to_list ports)
         ((fun _ -> !content), fun () -> [ Fpath.v "-" ])
     in

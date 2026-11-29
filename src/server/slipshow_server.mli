@@ -16,6 +16,7 @@ type roots = Server_types.roots
 
 val do_serve :
   ports:Common_types.Ranges.t ->
+  interface:string ->
   Fpath.t ->
   (unit ->
   ( (Slipshow.Ast.units * Diagnosis.t list) * Fpath.set,
@@ -28,6 +29,7 @@ val do_watch :
 
 module Server : sig
   val do_serve :
+    interface:string ->
     ports:int list ->
     to_lsp_server:(Proto.Client_to_server.t -> root -> unit) option ->
     roots ->

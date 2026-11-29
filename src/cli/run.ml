@@ -83,7 +83,7 @@ let watch ~input ~output =
   (* [do_watch] never ends! *)
   Ok ()
 
-let serve ~input ~output ~ports =
+let serve ~input ~output ~ports ~interface =
   let compile () =
     let res, war =
       let parent, input = Fpath.split_base input in
@@ -101,7 +101,7 @@ let serve ~input ~output ~ports =
     let+ res = res in
     (res, war)
   in
-  Lwt_main.run @@ Slipshow_server.do_serve ~ports input compile
+  Lwt_main.run @@ Slipshow_server.do_serve ~ports ~interface input compile
 
 let markdown_compile ~input ~output =
   let parent, file =
