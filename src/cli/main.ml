@@ -191,17 +191,23 @@ module Lsp = struct
     in
     Arg.(value & flag & info ~doc [ "stdio" ])
 
-  module Lsp =
-    Lspishow.Make
-      (Linol_lwt.IO_lwt)
-      (struct
-        let sleep = Lwt_unix.sleep
-        let start_preview = Lsp_preview.initialize
-      end)
+  let ports =
+    let doc = "Which ports to try. First one available is used." in
+    let default = List.init 50 (( + ) 8080) in
+    Arg.(
+      value & opt (list int) default & info ~docv:"PORT" ~doc [ "port"; "p" ])
 
   let term =
     let open Term.Syntax in
-    let+ () = Term.const () and+ _ = stdio in
+    let+ () = Term.const () and+ _ = stdio and+ ports = ports in
+    let module Lsp =
+      Lspishow.Make
+        (Linol_lwt.IO_lwt)
+        (struct
+          let sleep = Lwt_unix.sleep
+          let start_preview = Lsp_preview.initialize ~ports
+        end)
+    in
     let server = new Lsp.lsp_server in
     match Lwt_main.run (Lsp.run server Lwt_io.stdin Lwt_io.stdout ()) with
     | () -> Ok ()
