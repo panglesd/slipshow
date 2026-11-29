@@ -114,24 +114,16 @@ end
 module Serve = struct
   let ( let* ) = Result.bind
 
-  let serve ~port ~ports ~compile_args:{ Compile_args.input; output } =
+  let serve ~ports ~compile_args:{ Compile_args.input; output } =
     let output = Utils.output_of_input ~ext:"html" output input in
     let* input, output = Compile.force_file_io input output in
-    let ports =
-      match port with
-      | None -> ports
-      | Some p -> Common_types.Ranges.Singleton p :: ports
-    in
     Run.serve ~input ~output ~ports |> handle_error
-
-  let port =
-    let doc = "Which port to use." in
-    Arg.(value & opt (some int) None & info ~docv:"PORT" ~doc [ "port"; "p" ])
 
   let ports =
     let doc =
-      "Which ports to try. First one (after --port) available is used. A \
-       comma-separated list of PORT or START..END range."
+      "Which port(s) to use. Accepts a comma-separated list of either a PORT, \
+       or a START..END range. Tries them one after the other until one is \
+       free."
     in
     let port_arg =
       let range =
@@ -143,15 +135,15 @@ module Serve = struct
       Arg.list range
     in
     let default = [ Common_types.Ranges.Range (8080, 8180) ] in
-    Arg.(value & opt port_arg default & info ~docv:"PORTS" ~doc [ "ports" ])
+    let docv = Common_types.Ranges.docvl in
+    Arg.(value & opt port_arg default & info ~docv ~doc [ "port"; "p" ])
 
   let term =
     let open Term.Syntax in
     let+ compile_args = Compile_args.term
     and+ () = setup_log
-    and+ port = port
     and+ ports = ports in
-    serve ~port ~ports ~compile_args
+    serve ~ports ~compile_args
 
   let cmd =
     let doc =
