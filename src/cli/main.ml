@@ -128,12 +128,12 @@ module Serve = struct
 
   let ports =
     let doc =
-      "Which ports to try. First one available is used. Either 'START..RANGE' \
+      "Which ports to try. First one available is used. Either 'START..END' \
        for a range of ports to try, or a comma-separated list."
     in
     let port_arg =
       let int_list = Arg.(list int) in
-      let docv = Printf.sprintf "INT...INT or %s" (Arg.Conv.docv int_list) in
+      let docv = Printf.sprintf "INT..INT or %s" (Arg.Conv.docv int_list) in
       let parser s =
         let fallback () =
           match Arg.Conv.parser int_list s with
@@ -143,7 +143,9 @@ module Serve = struct
         match String.split_on_char '.' s with
         | [ i; ""; j ] -> (
             match (int_of_string_opt i, int_of_string_opt j) with
-            | Some i, Some j -> Ok (Common_types.Ranges.Range (i, j))
+            | Some i, Some j when i <= j ->
+                Ok (Common_types.Ranges.Range (i, j))
+            | Some _, Some _ -> Error "In P1..P2 P1 has to be smaller than P2"
             | _ -> fallback ())
         | _ -> fallback ()
       in

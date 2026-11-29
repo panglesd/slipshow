@@ -53,22 +53,23 @@ let do_serve ~ports entry_point
   let wac = Watcher.watch_and_compile initial ~callback in
   let dream =
     let open Lwt.Syntax in
-    let+ res =
+    let* res =
       Server.do_serve ~to_lsp_server:None
         ~ports:(Common_types.Ranges.to_list ports)
         ((fun _ -> !content), fun () -> [ Fpath.v "-" ])
     in
     match res with
-    | Ok port ->
+    | Ok (port, server_promise) ->
         Logs.app (fun m ->
             m
               "Visit http://127.0.0.1:%d to view your presentation, with \
                auto-reloading on file changes."
-              port)
+              port);
+        server_promise
     | Error () ->
         Logs.err (fun m ->
             m "Ports %a are already used, use --ports to specify others."
               Common_types.Ranges.pp ports);
-        ()
+        Lwt.return_unit
   in
   Lwt.pick [ dream; wac ]

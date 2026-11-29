@@ -216,12 +216,13 @@ let do_serve ~ports ~to_lsp_server (roots : roots) =
         Lwt.wakeup return (Error ());
         Lwt.return ()
     | port :: ports -> (
+        let dream_promise = serve port in
         let to_cancel =
           let+ () = Lwt_unix.sleep 1.0 in
-          Lwt.wakeup return (Ok port)
+          Lwt.wakeup return (Ok (port, Lwt.map (fun _ -> ()) dream_promise))
         in
-        let* try_port = serve port in
-        match try_port with
+        let* dream_promise = dream_promise in
+        match dream_promise with
         | Ok () -> Lwt.return ()
         | Error `Addr_in_use ->
             Lwt.cancel to_cancel;
