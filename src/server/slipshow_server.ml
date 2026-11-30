@@ -62,9 +62,9 @@ let do_serve ~ports ~interface entry_point
     | Ok (port, server_promise) ->
         Logs.app (fun m ->
             m
-              "Visit http://127.0.0.1:%d to view your presentation, with \
+              "Visit http://%s:%d to view your presentation, with \
                auto-reloading on file changes."
-              port);
+              interface port);
         let+ () = server_promise in
         Ok ()
     | Error errs ->
