@@ -10,7 +10,7 @@ let initialize ~ports ~interface ~send_info ~to_lsp_server roots =
   in
   match res with
   | Error errs ->
-      let errs = List.map Unix.error_message errs |> String.concat "\n" in
+      let errs = String.concat "\n" errs in
       send_info "Could not start the preview server on %s and %a: %s" interface
         Common_types.Ranges.pp ports errs
   | Ok (port, _server_promise) ->

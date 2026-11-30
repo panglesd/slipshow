@@ -74,7 +74,7 @@ let do_serve ~ports ~interface entry_point
         let+ () = server_promise in
         Ok ()
     | Error errs ->
-        let errs = List.map Unix.error_message errs |> String.concat "\n" in
+        let errs = String.concat "\n" errs in
         Lwt.return_error
           (`Msg
              (Format.asprintf
