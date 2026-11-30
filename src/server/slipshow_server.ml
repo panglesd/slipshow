@@ -31,6 +31,12 @@ let generate_version () =
 
 module Server = Server
 
+let url_host interface =
+  match interface with
+  | "0.0.0.0" | "::" -> "127.0.0.1"
+  | h when String.contains h ':' -> "[" ^ h ^ "]"
+  | h -> h
+
 let do_serve ~ports ~interface entry_point
     (compile :
       unit -> ((Slipshow.Ast.units * Diagnosis.t list) * Fpath.set, _) result) =
@@ -64,7 +70,7 @@ let do_serve ~ports ~interface entry_point
             m
               "Visit http://%s:%d to view your presentation, with \
                auto-reloading on file changes."
-              interface port);
+              (url_host interface) port);
         let+ () = server_promise in
         Ok ()
     | Error errs ->
@@ -72,8 +78,7 @@ let do_serve ~ports ~interface entry_point
         Lwt.return_error
           (`Msg
              (Format.asprintf
-                "Port(s) %a could not be used, use --port to specify other(s): \
-                 %s"
+                "Could not start the preview server on %s and %a: %s" interface
                 Common_types.Ranges.pp ports errs))
   in
   Lwt.pick [ dream; Lwt.map Result.ok wac ]

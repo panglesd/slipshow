@@ -11,10 +11,12 @@ let initialize ~ports ~interface ~send_info ~to_lsp_server roots =
   match res with
   | Error errs ->
       let errs = List.map Unix.error_message errs |> String.concat "\n" in
-      send_info "Tried ports %a, none of them appeared usable: %s"
+      send_info "Could not start the preview server on %s and %a: %s" interface
         Common_types.Ranges.pp ports errs
   | Ok (port, _server_promise) ->
-      send_info "Starting preview server on port %d" port
+      send_info "Starting preview server at http://%s:%d"
+        (Slipshow_server.url_host interface)
+        port
 
 let saved_res = ref None
 
