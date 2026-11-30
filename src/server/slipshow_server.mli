@@ -35,3 +35,5 @@ module Server : sig
     roots ->
     (int * unit Lwt.t, Unix.error list) result Lwt.t
 end
+
+val url_host : string -> string

@@ -141,7 +141,7 @@ module Serve = struct
   let interface =
     let doc =
       "On which address to bind. Use 0.0.0.0 to expose the preview server to \
-       the network. By default, it is only exposed to the current computer."
+       the network. By default, it is only reachable from this computer."
     in
     (* We serve on [127.0.0.1] by default since in musl libc library, localhost
        would trigger a DNS request (which might not resolve) *)
