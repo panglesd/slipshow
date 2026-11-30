@@ -205,8 +205,16 @@ let do_serve ~interface ~ports ~to_lsp_server (roots : roots) =
     in
     Lwt.catch dream (fun exn ->
         match exn with
-        | Unix.Unix_error (e, _, _) -> Lwt.return (Error e)
-        | exn -> Lwt.reraise exn)
+        | Unix.Unix_error (((EADDRINUSE | EACCES) as e), _, _) ->
+            (* This port cannot be used, but the next one might. *)
+            Lwt.return (Error (`Try_next (Unix.error_message e)))
+        | Unix.Unix_error (e, _, _) ->
+            (* E.g. [EADDRNOTAVAIL]: the address is the problem, not the port. *)
+            Lwt.return (Error (`Stop (Unix.error_message e)))
+        | Failure msg ->
+            (* Dream fails like this when the address does not resolve. *)
+            Lwt.return (Error (`Stop msg))
+        | exn -> Lwt.return (Error (`Stop (Printexc.to_string exn))))
   in
   let res, return = Lwt.wait () in
   let rec loop errs ports =
@@ -223,9 +231,13 @@ let do_serve ~interface ~ports ~to_lsp_server (roots : roots) =
         let* dream_promise = dream_promise in
         match dream_promise with
         | Ok () -> Lwt.return ()
-        | Error e ->
+        | Error (`Try_next e) ->
             Lwt.cancel to_cancel;
-            loop (e :: errs) ports)
+            loop (e :: errs) ports
+        | Error (`Stop e) ->
+            Lwt.cancel to_cancel;
+            Lwt.wakeup return (Error (e :: errs));
+            Lwt.return ())
   in
   let () = Lwt.async @@ fun () -> loop [] ports in
   res
