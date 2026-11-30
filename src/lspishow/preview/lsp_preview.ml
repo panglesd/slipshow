@@ -9,9 +9,10 @@ let initialize ~ports ~send_info ~to_lsp_server roots =
       ~to_lsp_server:(Some to_lsp_server) roots
   in
   match res with
-  | Error () ->
-      send_info "Tried ports %a, none of them appeared usable"
-        Common_types.Ranges.pp ports
+  | Error errs ->
+      let errs = List.map Unix.error_message errs |> String.concat "\n" in
+      send_info "Tried ports %a, none of them appeared usable: %s"
+        Common_types.Ranges.pp ports errs
   | Ok (port, _server_promise) ->
       send_info "Starting preview server on port %d" port
 

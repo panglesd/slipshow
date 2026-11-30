@@ -67,11 +67,13 @@ let do_serve ~ports entry_point
               port);
         let+ () = server_promise in
         Ok ()
-    | Error () ->
+    | Error errs ->
+        let errs = List.map Unix.error_message errs |> String.concat "\n" in
         Lwt.return_error
           (`Msg
              (Format.asprintf
-                "Port(s) %a could not be used, use --port to specify other(s)."
-                Common_types.Ranges.pp ports))
+                "Port(s) %a could not be used, use --port to specify other(s): \
+                 %s"
+                Common_types.Ranges.pp ports errs))
   in
   Lwt.pick [ dream; Lwt.map Result.ok wac ]
