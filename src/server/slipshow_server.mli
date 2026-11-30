@@ -31,5 +31,5 @@ module Server : sig
     ports:int list ->
     to_lsp_server:(Proto.Client_to_server.t -> root -> unit) option ->
     roots ->
-    (int * unit Lwt.t, unit) result Lwt.t
+    (int * unit Lwt.t, Unix.error list) result Lwt.t
 end

@@ -209,10 +209,10 @@ let do_serve ~ports ~to_lsp_server (roots : roots) =
         | exn -> Lwt.reraise exn)
   in
   let res, return = Lwt.wait () in
-  let rec loop ports =
+  let rec loop errs ports =
     match ports with
     | [] ->
-        Lwt.wakeup return (Error ());
+        Lwt.wakeup return (Error errs);
         Lwt.return ()
     | port :: ports -> (
         let dream_promise = serve port in
@@ -223,9 +223,9 @@ let do_serve ~ports ~to_lsp_server (roots : roots) =
         let* dream_promise = dream_promise in
         match dream_promise with
         | Ok () -> Lwt.return ()
-        | Error _e ->
+        | Error e ->
             Lwt.cancel to_cancel;
-            loop ports)
+            loop (e :: errs) ports)
   in
-  let () = Lwt.async @@ fun () -> loop ports in
+  let () = Lwt.async @@ fun () -> loop [] ports in
   res
