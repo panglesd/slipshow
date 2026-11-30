@@ -192,6 +192,8 @@ let do_serve ~ports ~to_lsp_server (roots : roots) =
     let dream () =
       let open Lwt.Syntax in
       let+ () =
+        (* We serve on [127.0.0.1] since in musl libc library, localhost would
+           trigger a DNS request (which might not resolve) *)
         Dream.serve ~port ~interface:"127.0.0.1"
         (* @@ Dream.logger *)
         @@ Dream.router
