@@ -139,12 +139,15 @@ module Serve = struct
     Arg.(value & opt port_arg default & info ~docv ~doc [ "port"; "p" ])
 
   let interface =
-    let doc = "On which interface to listen." in
+    let doc =
+      "On which address to bind. Use 0.0.0.0 to expose the preview server to \
+       the network. By default, it is only exposed to the current computer."
+    in
     (* We serve on [127.0.0.1] by default since in musl libc library, localhost
        would trigger a DNS request (which might not resolve) *)
     let default = "127.0.0.1" in
-    let docv = "INTERFACE" in
-    Arg.(value & opt string default & info ~docv ~doc [ "interface" ])
+    let docv = "ADDR" in
+    Arg.(value & opt string default & info ~docv ~doc [ "bind"; "host" ])
 
   let term =
     let open Term.Syntax in
