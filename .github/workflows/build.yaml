@@ -149,9 +149,152 @@ jobs:
           name: archives-${{ matrix.config.os }}-${{ matrix.config.arch }}
           path: new_release/*
 
+  windows-build:
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+          - { os: "windows-2022", arch: "x86_64" }
+        ocaml-compiler:
+          - "5.4"
+    runs-on: ${{ matrix.config.os }}
+    steps:
+      # Otherwise git checks out the sources with CRLF line endings, which
+      # trips preprocessors and cram tests.
+      - name: Keep LF line endings
+        run: git config --global core.autocrlf false
+
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-tags: true
+
+      # See the same step in the linux build
+      - name: Fetch tags
+        run: git fetch --tags --force origin
+
+      - name: Use OCaml ${{ matrix.ocaml-compiler }}
+        uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: ${{ matrix.ocaml-compiler }}
+          opam-pin: false
+
+      # Installing the conf-* packages first lets opam install their
+      # (Cygwin-provided mingw64) depexts before solving the rest.
+      - name: Install dependencies
+        run: |
+          opam install -y conf-gmp conf-gmp-powm-sec conf-libssl conf-pkg-config
+          opam install -y --deps-only .
+
+      # flexlink resolves -lfoo itself and tries libfoo.dll.a before libfoo.a,
+      # so autolink's -lssl/-lcrypto would pick the import libraries and the
+      # binary would need OpenSSL's DLLs beside it. flexlink searches -L
+      # directories before the toolchain's own, one whole directory at a time,
+      # so a directory holding only the archives redirects those flags without
+      # having to disable autolink. See
+      # src/cli/static-linking-flags/static_linking_flags.ml.
+      - name: Stage the static archives
+        shell: bash
+        run: |
+          set -x
+          sysroot=$(x86_64-w64-mingw32-gcc -print-sysroot 2>/dev/null \
+                    || echo /usr/x86_64-w64-mingw32/sys-root)/mingw
+          mkdir -p _static_libs
+          for lib in libssl.a libcrypto.a libz.a; do
+            cp "$sysroot/lib/$lib" _static_libs/
+          done
+          ls -l _static_libs
+          echo "SLIPSHOW_STATIC_LIBS=$(cygpath -m "$PWD/_static_libs")" >> "$GITHUB_ENV"
+
+      - name: Build
+        shell: bash
+        env:
+          SLIPSHOW_STATIC: 1
+        run: |
+          set -x
+          opam exec -- dune subst
+          opam exec -- dune build --profile release -p slipshow
+          version=$(_build/install/default/bin/slipshow.exe --version | tr -d '\r')
+          echo "$version"
+          case "$version" in
+            *%%*)
+              echo "Error: the version watermarks were not substituted: $version" >&2
+              exit 1
+              ;;
+          esac
+
+      - name: Check the binary needs no third-party DLL
+        shell: bash
+        run: |
+          bin=_build/install/default/bin/slipshow.exe
+          objdump -p "$bin" | sed -n 's/^[[:space:]]*DLL Name:[[:space:]]*//p' \
+            | tr -d '\r' | sort -u > dlls.txt
+          cat dlls.txt
+          # DLLs that ship with Windows itself. Extend the list if a legitimate
+          # system DLL turns up; anything not on it (libcrypto-3-x64.dll,
+          # libgcc_s_seh-1.dll, libwinpthread-1.dll, zlib1.dll, ...) means one
+          # of the link flags did not land.
+          cat > allowed.txt <<'EOF'
+          kernel32.dll
+          kernelbase.dll
+          msvcrt.dll
+          ucrtbase.dll
+          advapi32.dll
+          ws2_32.dll
+          crypt32.dll
+          gdi32.dll
+          user32.dll
+          shell32.dll
+          shlwapi.dll
+          ole32.dll
+          oleaut32.dll
+          version.dll
+          userenv.dll
+          bcrypt.dll
+          ncrypt.dll
+          ntdll.dll
+          rpcrt4.dll
+          secur32.dll
+          iphlpapi.dll
+          dbghelp.dll
+          psapi.dll
+          winmm.dll
+          mswsock.dll
+          dnsapi.dll
+          imm32.dll
+          EOF
+          # api-ms-win-*.dll and ext-ms-win-*.dll are API sets: virtual names the
+          # Windows loader redirects to a real system DLL. They are part of
+          # Windows, never files we could ship, and which ones appear depends on
+          # what the statically linked runtime happens to call.
+          grep -vixFf allowed.txt dlls.txt \
+            | grep -viE '^(api|ext)-ms-win-[a-z0-9_.-]+\.dll$' \
+            > unexpected.txt || true
+          if [ -s unexpected.txt ]; then
+            echo "Error: the binary depends on non-system DLLs:" >&2
+            cat unexpected.txt >&2
+            echo "It would not run on a machine without the build environment." >&2
+            exit 1
+          fi
+
+      - name: Copy the executable
+        shell: bash
+        run: |
+          set -x
+          mkdir -p new_release
+          cp _build/install/default/bin/slipshow.exe new_release/slipshow-windows-x86_64.exe
+          ls -l new_release
+
+      - name: upload archives
+        # if: startsWith(github.ref, 'refs/tags/')
+        uses: actions/upload-artifact@v4
+        with:
+          name: archives-windows-${{ matrix.config.arch }}
+          path: new_release/*
+
   release:
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [linux-build, mac-build]
+    needs: [linux-build, mac-build, windows-build]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

@@ -8,6 +8,7 @@
 - Port ranges in `--port` and a default `8080..8180` that makes it fail less
   often. Adds port option in `lsp` subcommand. (#294)
 - An `--bind` option to choose which address the preview server binds to. (#295)
+- Precompiled Windows binaries, with no third-party DLL dependencies (#227)
 
 ## Fixed
 
