@@ -33,7 +33,8 @@ module Server = Server
 
 let url_host interface =
   match interface with
-  | "0.0.0.0" | "::" -> "127.0.0.1"
+  | "0.0.0.0" -> "127.0.0.1"
+  | "::" -> "[::1]"
   | h when String.contains h ':' -> "[" ^ h ^ "]"
   | h -> h
 
