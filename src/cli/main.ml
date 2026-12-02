@@ -13,14 +13,13 @@ let handle_error = function Ok _ as x -> x | Error (`Msg msg) -> Error msg
 
 module Custom_conv = struct
   let io std =
-    let parser_ s =
-      match s with "-" -> Ok std | s -> Ok (`File (Fpath.v s))
-    in
+    let parser s = match s with "-" -> Ok std | s -> Ok (`File (Fpath.v s)) in
     let printer fmt = function
       | `File s -> Format.fprintf fmt "%a" Fpath.pp s
       | _ -> Format.fprintf fmt "-"
     in
-    Arg.conv (parser_, printer)
+    let completion = Arg.Completion.complete_files in
+    Arg.Conv.make ~completion ~docv:"VALUE" ~parser ~pp:printer ()
 
   let input = io `Stdin
   let output = io `Stdout
