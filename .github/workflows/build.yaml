@@ -277,33 +277,12 @@ jobs:
             exit 1
           fi
 
-      - name: Install WiX (required by OUI for Windows MSI)
-        shell: pwsh
-        run: |
-          dotnet tool install --global wix --version 7.0.0
-          wix eula accept wix7
-          wix extension add WixToolset.UI.wixext
-          wix extension add WixToolset.Util.wixext
-
-      - name: Install OUI
-        run: opam install -y oui
-
-      # MSI versions must be purely numeric (major.minor.build), so outside of
-      # a vX.Y.Z tag we use 0.0.0.
-      - name: Build the installer and the portable archive
+      - name: Copy the executable
         shell: bash
         run: |
           set -x
-          case "$GITHUB_REF_NAME" in
-            v[0-9]*.[0-9]*.[0-9]*) msi_version=${GITHUB_REF_NAME#v} ;;
-            *) msi_version=0.0.0 ;;
-          esac
-          sed -i "s/\"version\": *\"[^\"]*\"/\"version\": \"$msi_version\"/" oui.json
-          mkdir -p bundle/bin new_release
-          cp _build/install/default/bin/slipshow.exe bundle/bin/
-          opam exec -- oui build oui.json bundle
-          cp slipshow*.msi new_release/slipshow-windows-x86_64.msi
-          7z a new_release/slipshow-windows-x86_64.zip ./bundle/bin/slipshow.exe
+          mkdir -p new_release
+          cp _build/install/default/bin/slipshow.exe new_release/slipshow-windows-x86_64.exe
           ls -l new_release
 
       - name: upload archives

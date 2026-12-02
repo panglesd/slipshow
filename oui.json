@@ -1,9 +1,0 @@
-{
-  "name": "slipshow",
-  "fullname": "Slipshow",
-  "version": "0.0.0",
-  "unique_id": "slipshow",
-  "wix_manufacturer": "Paul-Elliot",
-  "wix_description": "A compiler from Markdown to slipshow presentations",
-  "exec_files": [{ "path": "bin/slipshow", "deps": false }]
-}
