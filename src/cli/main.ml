@@ -13,14 +13,13 @@ let handle_error = function Ok _ as x -> x | Error (`Msg msg) -> Error msg
 
 module Custom_conv = struct
   let io std =
-    let parser_ s =
-      match s with "-" -> Ok std | s -> Ok (`File (Fpath.v s))
-    in
+    let parser s = match s with "-" -> Ok std | s -> Ok (`File (Fpath.v s)) in
     let printer fmt = function
       | `File s -> Format.fprintf fmt "%a" Fpath.pp s
       | _ -> Format.fprintf fmt "-"
     in
-    Arg.conv (parser_, printer)
+    let completion = Arg.Completion.complete_files in
+    Arg.Conv.make ~completion ~docv:"VALUE" ~parser ~pp:printer ()
 
   let input = io `Stdin
   let output = io `Stdout
@@ -114,21 +113,48 @@ end
 module Serve = struct
   let ( let* ) = Result.bind
 
-  let serve ~port ~compile_args:{ Compile_args.input; output } =
+  let serve ~ports ~interface ~compile_args:{ Compile_args.input; output } =
     let output = Utils.output_of_input ~ext:"html" output input in
     let* input, output = Compile.force_file_io input output in
-    Run.serve ~input ~output ~port |> handle_error
+    Run.serve ~input ~output ~ports ~interface |> handle_error
 
-  let port =
-    let doc = "Which port to use." in
-    Arg.(value & opt int 8080 & info ~docv:"PORT" ~doc [ "port"; "p" ])
+  let ports =
+    let doc =
+      "Which port(s) to use. Accepts a comma-separated list of either a PORT, \
+       or a START..END range. Tries them one after the other until one is \
+       free."
+    in
+    let port_arg =
+      let range =
+        let docv = Common_types.Ranges.docv in
+        let pp = Common_types.Ranges.pp_range in
+        let parser = Common_types.Ranges.parse_range in
+        Arg.Conv.make ~docv ~parser ~pp ()
+      in
+      Arg.list range
+    in
+    let default = [ Common_types.Ranges.Range (8080, 8180) ] in
+    let docv = Common_types.Ranges.docvl in
+    Arg.(value & opt port_arg default & info ~docv ~doc [ "port"; "p" ])
+
+  let interface =
+    let doc =
+      "On which address to bind. Use 0.0.0.0 to expose the preview server to \
+       the network. By default, it is only reachable from this computer."
+    in
+    (* We serve on [127.0.0.1] by default since in musl libc library, localhost
+       would trigger a DNS request (which might not resolve) *)
+    let default = "127.0.0.1" in
+    let docv = "ADDR" in
+    Arg.(value & opt string default & info ~docv ~doc [ "bind"; "host" ])
 
   let term =
     let open Term.Syntax in
     let+ compile_args = Compile_args.term
     and+ () = setup_log
-    and+ port = port in
-    serve ~port ~compile_args
+    and+ ports = ports
+    and+ interface = interface in
+    serve ~ports ~compile_args ~interface
 
   let cmd =
     let doc =
@@ -193,8 +219,24 @@ module Lsp = struct
 
   let term =
     let open Term.Syntax in
-    let+ () = Term.const () and+ _ = stdio in
-    Lspishow.run ()
+    let+ () = Term.const ()
+    and+ _ = stdio
+    and+ ports = Serve.ports
+    and+ interface = Serve.interface in
+    let module Lsp =
+      Lspishow.Make
+        (Linol_lwt.IO_lwt)
+        (struct
+          let sleep = Lwt_unix.sleep
+          let start_preview = Lsp_preview.initialize ~ports ~interface
+        end)
+    in
+    let server = new Lsp.lsp_server in
+    match Lwt_main.run (Lsp.run server Lwt_io.stdin Lwt_io.stdout ()) with
+    | () -> Ok ()
+    | exception e ->
+        let e = Printexc.to_string e in
+        Error ("error: " ^ e)
 
   let cmd =
     let doc =

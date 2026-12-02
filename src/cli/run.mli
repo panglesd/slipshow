@@ -8,7 +8,8 @@ val watch : input:Fpath.t -> output:Fpath.t -> (unit, [ `Msg of string ]) result
 val serve :
   input:Fpath.t ->
   output:Fpath.t ->
-  port:int ->
+  ports:Common_types.Ranges.t ->
+  interface:string ->
   (unit, [ `Msg of string ]) result
 
 val markdown_compile :

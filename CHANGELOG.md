@@ -2,9 +2,30 @@
 
 ## unreleased
 
+## Added
+
+- Screenshot-based regression tests (#286)
+- Port ranges in `--port` and a default `8080..8180` that makes it fail less
+  often. Adds port option in `lsp` subcommand. (#294)
+- An `--bind` option to choose which address the preview server binds to. (#295)
+- Precompiled Windows binaries, as an MSI installer and a portable `.zip`,
+  with no third-party DLL dependencies (#227)
+
 ## Fixed
 
 - Precompiled binaries for macOS no longer rely on Homebrew libraries (#146)
+- Fixed some blurriness in Chrome related to zooming (#286)
+- Fixed wrong coordinates when focusing on drawings in fast mode (#287)
+- Improved drawing performance, especially in fast mode (#287)
+- Fixed scaling GUI elements that have no size (such as GUI elements containing
+  only GUI elements) (#289)
+- Fixed unfocusing focused elements in GUI and drawing modes when using tools in
+  the preview and timeline areas (#289)
+
+## Docs
+
+- Runnable example snippets in docs have LSP support (#288)
+- Added GUI example snippets in the GUI reference and tutorial (#289)
 
 ## [v0.13.0] Juraslip Park (Satursday, the 5th of September, 2026)
 

@@ -24,9 +24,16 @@ let () =
     print_newline ();
     enable_output := v
   in
+  (* A Windows checkout may have CRLF line endings: the [\r] must not prevent
+     the markers from being recognized. *)
+  let strip_cr line =
+    let n = String.length line in
+    if n > 0 && line.[n - 1] = '\r' then String.sub line 0 (n - 1) else line
+  in
   try
     while true do
-      match input_line ic with
+      let line = input_line ic in
+      match strip_cr line with
       | "(*BEGIN LETOP*)"       -> change_output (version >= (4, 08))
       | "(*BEGIN INJECTIVITY*)" -> change_output (version >= (4, 12))
       | "(*ELSE*)"              -> change_output (not !enable_output)

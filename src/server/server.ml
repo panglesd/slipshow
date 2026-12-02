@@ -1,18 +1,18 @@
-type to_server =
+type to_server = Server_types.to_server =
   | Update
   | Control of Proto.Server_to_client.control
   | ActivateGUI of Common_types.gui_id
   | DeActivateGUI
   | Notify of string
 
-type root = {
+type root = Server_types.root = {
   units : Slipshow.Ast.units;
   diagnostics : Diagnosis.t list;
   condition : to_server Lwt_condition.t;
   version : string;
 }
 
-type roots = (Fpath.t -> root option) * (unit -> Fpath.t list)
+type roots = Server_types.roots
 
 let html_source filename can_gui =
   let segments =
@@ -78,11 +78,11 @@ let send_event c =
 let pong () = send_event Pong
 let saved s = send_event (Saved (Fpath.to_string s))
 let notify s = send_event (Notify s)
-let send_update content = send_event (Update content)
-let send_control c = send_event (Control c)
-let send_activate_gui id = send_event (Replace (Some id))
-let send_deactivate_gui () = send_event (Replace None)
-let send_notify s = send_event (Notify s)
+(* let send_update content = send_event (Update content) *)
+(* let send_control c = send_event (Control c) *)
+(* let send_activate_gui id = send_event (Replace (Some id)) *)
+(* let send_deactivate_gui () = send_event (Replace None) *)
+(* let send_notify s = send_event (Notify s) *)
 
 let home_page can_gui (_, get_roots) _req =
   Dream.log "A browser reloaded";
@@ -106,25 +106,6 @@ let preview can_gui (roots, get_roots) req =
       Dream.log "A browser reloaded";
       Dream.html (html_source file can_gui)
 
-let send root =
-  let content =
-    Slipshow.delayed_from_units ~has_speaker_view:false root.units
-  in
-  let warnings = Slipshow.to_grace root.units root.diagnostics in
-  let warnings =
-    List.map
-      (Format.asprintf "%a@.@."
-         (Grace_ansi_renderer.pp_diagnostic ?config:None
-            ~code_to_string:Diagnosis.to_code))
-      warnings
-  in
-  let warnings = List.map (Ansi.process (Ansi.create ())) warnings in
-  let warnings = warnings |> String.concat "" in
-  let content =
-    { Proto.content = (content, warnings); version = root.version }
-  in
-  send_update content
-
 let wait_for_event root roots file =
   let open Lwt.Infix in
   let open Lwt.Syntax in
@@ -133,8 +114,7 @@ let wait_for_event root roots file =
   let* event = Lwt.pick [ gate; timeout ] in
   match event with
   | `Pong -> pong ()
-  | `Master (Control c) -> send_control c
-  | `Master Update -> (
+  | `Master event -> (
       (* We reload root to get the updated value *)
       let root = roots file in
       match root with
@@ -142,10 +122,7 @@ let wait_for_event root roots file =
           Dream.respond ~status:`Bad_Request
             (Format.asprintf "File %a is not part of the possible preview"
                Fpath.pp file)
-      | Some root -> send root)
-  | `Master (ActivateGUI id) -> send_activate_gui id
-  | `Master DeActivateGUI -> send_deactivate_gui ()
-  | `Master (Notify s) -> send_notify s
+      | Some root -> send_event (Preview_protocol.of_event root event))
 
 let polling (roots, _get_roots) ~to_lsp_server req =
   let open Lwt.Syntax in
@@ -176,7 +153,8 @@ let polling (roots, _get_roots) ~to_lsp_server req =
           match msg with
           | Ping -> pong ()
           | UpdateFrom version ->
-              if not @@ String.equal version root.version then send root
+              if not @@ String.equal version root.version then
+                send_event (Preview_protocol.update root)
               else wait_for_event root roots file
           | Save_drawing (path, drawing) ->
               let from = root.units.directory in
@@ -204,35 +182,62 @@ let polling (roots, _get_roots) ~to_lsp_server req =
                 notify msg
           | GotoLoc _ | Save_gui_position _ -> pong ()))
 
-let do_serve ~port ~to_lsp_server (roots : roots) =
+let do_serve ~interface ~ports ~to_lsp_server (roots : roots) =
+  let open Lwt.Syntax in
   let can_gui = Option.is_some to_lsp_server in
   let () = if Sys.unix then Sys.(set_signal sigpipe Signal_ignore) in
   (* We need this, otherwise the program is killed when sending a long string to
      a closed connection... See https://github.com/aantron/dream/issues/378 *)
-
-  Logs.app (fun m ->
-      m
-        "Visit http://127.0.0.1:%d to view your presentation, with \
-         auto-reloading on file changes."
-        port);
-  (* We serve on [127.0.0.1] since in musl libc library, localhost would trigger
-     a DNS request (which might not resolve) *)
-  let dream () =
-    let open Lwt.Syntax in
-    let+ () =
-      Dream.serve ~port ~interface:"127.0.0.1"
-      (* @@ Dream.logger *)
-      @@ Dream.router
-           [
-             Dream.get "/" (home_page can_gui roots);
-             Dream.get "/preview/**" (preview can_gui roots);
-             Dream.post "/polling/**" (polling roots ~to_lsp_server);
-           ]
+  let serve port =
+    let dream () =
+      let open Lwt.Syntax in
+      let+ () =
+        Dream.serve ~port ~interface
+        (* @@ Dream.logger *)
+        @@ Dream.router
+             [
+               Dream.get "/" (home_page can_gui roots);
+               Dream.get "/preview/**" (preview can_gui roots);
+               Dream.post "/polling/**" (polling roots ~to_lsp_server);
+             ]
+      in
+      Ok ()
     in
-    Ok ()
+    Lwt.catch dream (fun exn ->
+        match exn with
+        | Unix.Unix_error (((EADDRINUSE | EACCES) as e), _, _) ->
+            (* This port cannot be used, but the next one might. *)
+            Lwt.return (Error (`Try_next (Unix.error_message e)))
+        | Unix.Unix_error (e, _, _) ->
+            (* E.g. [EADDRNOTAVAIL]: the address is the problem, not the port. *)
+            Lwt.return (Error (`Stop (Unix.error_message e)))
+        | Failure msg ->
+            (* Dream fails like this when the address does not resolve. *)
+            Lwt.return (Error (`Stop msg))
+        | exn -> Lwt.return (Error (`Stop (Printexc.to_string exn))))
   in
-  Lwt.catch dream (fun exn ->
-      match exn with
-      | Unix.Unix_error (Unix.EADDRINUSE, _, _) ->
-          Lwt.return (Error `Addr_in_use)
-      | exn -> Lwt.reraise exn)
+  let res, return = Lwt.wait () in
+  let rec loop errs ports =
+    match ports with
+    | [] ->
+        Lwt.wakeup return (Error errs);
+        Lwt.return ()
+    | port :: ports -> (
+        let dream_promise = serve port in
+        let to_cancel =
+          let+ () = Lwt_unix.sleep 1.0 in
+          Lwt.wakeup return (Ok (port, Lwt.map (fun _ -> ()) dream_promise))
+        in
+        let* dream_promise = dream_promise in
+        match dream_promise with
+        | Ok () -> Lwt.return ()
+        | Error (`Try_next e) ->
+            Lwt.cancel to_cancel;
+            loop (e :: errs) ports
+        | Error (`Stop e) ->
+            Lwt.cancel to_cancel;
+            Lwt.wakeup return (Error (e :: errs));
+            Lwt.return ())
+  in
+  let () = Lwt.async @@ fun () -> loop [] ports in
+  res

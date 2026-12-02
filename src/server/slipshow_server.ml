@@ -12,7 +12,7 @@ type root = Server.root = {
   version : string;
 }
 
-type roots = (Fpath.t -> root option) * (unit -> Fpath.t list)
+type roots = Server_types.roots
 
 let do_watch entry_point compile =
   let callback () =
@@ -31,16 +31,17 @@ let generate_version () =
 
 module Server = Server
 
-let do_serve ~port entry_point
+let url_host interface =
+  match interface with
+  | "0.0.0.0" -> "127.0.0.1"
+  | "::" -> "[::1]"
+  | h when String.contains h ':' -> "[" ^ h ^ "]"
+  | h -> h
+
+let do_serve ~ports ~interface entry_point
     (compile :
       unit -> ((Slipshow.Ast.units * Diagnosis.t list) * Fpath.set, _) result) =
-  let () = if Sys.unix then Sys.(set_signal sigpipe Signal_ignore) in
-  (* We need this, otherwise the program is killed when sending a long string to
-     a closed connection... See https://github.com/aantron/dream/issues/378 *)
-
   let condition = Lwt_condition.create () in
-  Lwt_main.run
-  @@
   let content = ref None in
   let callback () =
     let res = compile () in
@@ -59,15 +60,26 @@ let do_serve ~port entry_point
   let wac = Watcher.watch_and_compile initial ~callback in
   let dream =
     let open Lwt.Syntax in
-    let+ res =
-      Server.do_serve ~to_lsp_server:None ~port
+    let* res =
+      Server.do_serve ~interface ~to_lsp_server:None
+        ~ports:(Common_types.Ranges.to_list ports)
         ((fun _ -> !content), fun () -> [ Fpath.v "-" ])
     in
     match res with
-    | Ok () -> ()
-    | Error `Addr_in_use ->
-        Logs.err (fun m ->
-            m "Port %d is already used, use --port to specify another." port);
-        ()
+    | Ok (port, server_promise) ->
+        Logs.app (fun m ->
+            m
+              "Visit http://%s:%d to view your presentation, with \
+               auto-reloading on file changes."
+              (url_host interface) port);
+        let+ () = server_promise in
+        Ok ()
+    | Error errs ->
+        let errs = String.concat "\n" errs in
+        Lwt.return_error
+          (`Msg
+             (Format.asprintf
+                "Could not start the preview server on %s and %a: %s" interface
+                Common_types.Ranges.pp ports errs))
   in
-  Lwt.pick [ dream; wac ]
+  Lwt.pick [ dream; Lwt.map Result.ok wac ]
