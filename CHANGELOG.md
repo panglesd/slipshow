@@ -12,10 +12,15 @@
 - Fixed some blurriness in Chrome related to zooming (#286)
 - Fixed wrong coordinates when focusing on drawings in fast mode (#287)
 - Improved drawing performance, especially in fast mode (#287)
+- Fixed scaling GUI elements that have no size (such as GUI elements containing
+  only GUI elements) (#289)
+- Fixed unfocusing focused elements in GUI and drawing modes when using tools in
+  the preview and timeline areas (#289)
 
 ## Docs
 
 - Runnable example snippets in docs have LSP support (#288)
+- Added GUI example snippets in the GUI reference and tutorial (#289)
 
 ## [v0.13.0] Juraslip Park (Satursday, the 5th of September, 2026)
 
