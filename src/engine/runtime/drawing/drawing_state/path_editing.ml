@@ -42,8 +42,8 @@ let intersect (p1, p2) (q1, q2) =
   let o2 = orientation p1 p2 q2 in
   let o3 = orientation q1 q2 p1 in
   let o4 = orientation q1 q2 p2 in
-  if o1 <> o2 && o3 <> o4 then true
-    (* Special case: collinear points lying on each other's segments *)
+  if o1 <> o2 && o3 <> o4 then
+    true (* Special case: collinear points lying on each other's segments *)
   else if o1 = `Colinear && on_segment p1 q1 p2 then true
   else if o2 = `Colinear && on_segment p1 q2 p2 then true
   else if o3 = `Colinear && on_segment q1 p1 q2 then true

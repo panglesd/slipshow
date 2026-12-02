@@ -118,10 +118,7 @@ module Draw_stroke = struct
 
   let event window ~started_time ?element_anchor strokes stroker color width =
     let start x y _ev =
-      let id =
-        "id" ^ (Random.int 429496729 |> string_of_int)
-        (* TODO: id *)
-      in
+      let id = "id" ^ (Random.int 429496729 |> string_of_int) (* TODO: id *) in
       let arg = { started_time; stroker; color; width; id } in
       Messages.send @@ Draw (Start (arg, x, y));
       start window element_anchor strokes arg x y
