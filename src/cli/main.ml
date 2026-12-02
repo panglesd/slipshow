@@ -229,8 +229,7 @@ module Lsp = struct
         (struct
           let sleep = Lwt_unix.sleep
           let start_preview = Lsp_preview.initialize ~ports ~interface
-        end)
-    in
+        end) in
     let server = new Lsp.lsp_server in
     match Lwt_main.run (Lsp.run server Lwt_io.stdin Lwt_io.stdout ()) with
     | () -> Ok ()
