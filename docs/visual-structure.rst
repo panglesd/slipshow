@@ -117,8 +117,9 @@ Powerpoint!
 In order to declare an element as "placed with the mouse", you need to give it
 the ``gui`` attribute. Then select the element either in the editor by placing
 the cursor on ``gui``, or in the previewer by selecting the ``GUI mode`` in the
-drawing toolbar. Once the element is selected, it will be highlighted in red,
-and you can move it around with the mouse.
+drawing toolbar and clicking on an element with the select tool. Once the
+element is selected, it will be highlighted in red, and you can move it around
+with the mouse.
 
 .. slipshow-example::
 
