@@ -1,5 +1,6 @@
 (library
  (name lspishow)
+ (public_name slipshow.lspishow)
  (libraries
   slipshow_version
   linol
