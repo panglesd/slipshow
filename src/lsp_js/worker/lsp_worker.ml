@@ -12,6 +12,10 @@ module L =
           Server_types.roots ->
           unit =
         Preview.start
+
+      let read_file _ = Error (`Msg "No fs in this setting")
+      let write_file _ _ = Error (`Msg "No fs in this setting")
+      let find_files _ _ = Ok []
     end)
 
 class lsp_server =
