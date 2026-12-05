@@ -21,6 +21,9 @@ module Diag = Diagnostic
     worker). *)
 module type PLATFORM = sig
   val sleep : float -> unit Lwt.t
+  val read_file : Fpath.t -> (string, [ `Msg of string ]) result
+  val write_file : Fpath.t -> string -> (unit, [ `Msg of string ]) result
+  val list_files : Fpath.t -> string list
 
   val start_preview :
     send_info:(string -> unit) ->
@@ -56,7 +59,7 @@ struct
       Lwt_mutex.with_lock mutex @@ fun () ->
       Format.eprintf "update_from_fs with file = %a\n%!" Fpath.pp file;
       let parent = Fpath.parent file in
-      let read_file = Read_file.fs parent in
+      let read_file = Read_file.fs ~read:P.read_file parent in
       let () =
         let new_unit = Slipshow.Compile.unit ~embed_loc:true ~read_file file in
         Rev_deps.update_state ~new_unit file
@@ -65,7 +68,8 @@ struct
 
     let update_from_buffer ~force (file : Fpath.t) s ~should_broadcast =
       Lwt_mutex.with_lock mutex @@ fun () ->
-      Lwt.return @@ Buffers.update ~force file s ~should_broadcast
+      Lwt.return
+      @@ Buffers.update ~read:P.read_file ~force file s ~should_broadcast
   end
 
   let diagnostics ~positionEncoding file :
@@ -853,8 +857,9 @@ struct
             if needs_updating then begin
               let parent = Fpath.parent root_path in
               let _updated_root : Roots.root =
-                Roots.update_root (Read_file.fs parent) Roots.saved
-                  Fpath.Map.empty root_path ~should_broadcast:true
+                Roots.update_root
+                  (Read_file.fs ~read:P.read_file parent)
+                  Roots.saved Fpath.Map.empty root_path ~should_broadcast:true
               and _updated_root_buffers : Roots.root =
                 let () =
                   Fpath.Map.iter
@@ -862,12 +867,14 @@ struct
                       match Hashtbl.find_opt Buffers.buffers fpath with
                       | None -> ()
                       | Some b ->
-                          Buffers.update ~force:true ~should_broadcast:true
-                            fpath b.source)
+                          Buffers.update ~read:P.read_file ~force:true
+                            ~should_broadcast:true fpath b.source)
                     root.units.units
                 in
-                Roots.update_root (Buffers.read_file parent) Roots.buffers
-                  (Buffers.to_units ()) root_path ~should_broadcast:true
+                Roots.update_root
+                  (Buffers.read_file ~read:P.read_file parent)
+                  Roots.buffers (Buffers.to_units ()) root_path
+                  ~should_broadcast:true
               in
               ()
             end
@@ -898,8 +905,9 @@ struct
           let+ file = Rev_deps.get_roots file in
           let parent = Fpath.parent file in
           let _root : Roots.root =
-            Roots.update_root (Read_file.fs parent) Roots.saved Fpath.Map.empty
-              file ~should_broadcast:false
+            Roots.update_root
+              (Read_file.fs ~read:P.read_file parent)
+              Roots.saved Fpath.Map.empty file ~should_broadcast:false
           in
           ()
         in
@@ -916,7 +924,7 @@ struct
         let () =
           let+ file = Rev_deps.get_roots file in
           let parent = Fpath.parent file in
-          let read_file = Read_file.fs parent in
+          let read_file = Read_file.fs ~read:P.read_file parent in
           let _root : Roots.root =
             Roots.update_root read_file Roots.saved Fpath.Map.empty file
               ~should_broadcast:true
@@ -933,21 +941,8 @@ struct
             Slipshow.add_starting_state delayed None
           in
           let output = Fpath.set_ext "html" file in
-          let write filename content =
-            try
-              (* This test is just to give a better error message *)
-              let directory = Fpath.parent filename |> Fpath.to_string in
-              if not (Sys.is_directory directory) then
-                Error (`Msg (directory ^ " is not a directory"))
-              else
-                Out_channel.with_open_text (Fpath.to_string filename)
-                @@ fun oc ->
-                Out_channel.output_string oc content;
-                Ok ()
-            with exn -> Error (`Msg (Printexc.to_string exn))
-          in
           let () =
-            match write output html with
+            match P.write_file output html with
             | Error (`Msg err) ->
                 Format.eprintf "Error while writing on output file: %s\n%!" err
             | Ok () -> ()
