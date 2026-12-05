@@ -8,6 +8,5 @@
   slipshow
   logs
   proto
-  bos
   roots
   server_types))
