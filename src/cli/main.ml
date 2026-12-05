@@ -229,6 +229,26 @@ module Lsp = struct
         (struct
           let sleep = Lwt_unix.sleep
           let start_preview = Lsp_preview.initialize ~ports ~interface
+          let read_file = Bos.OS.File.read
+
+          let write_file filename content =
+            try
+              (* This test is just to give a better error message *)
+              let directory = Fpath.parent filename |> Fpath.to_string in
+              if not (Sys.is_directory directory) then
+                Error (`Msg (directory ^ " is not a directory"))
+              else
+                Out_channel.with_open_text (Fpath.to_string filename)
+                @@ fun oc ->
+                Out_channel.output_string oc content;
+                Ok ()
+            with exn -> Error (`Msg (Printexc.to_string exn))
+
+          let find_files sat path =
+            let is_slip p = Ok (sat p) in
+            Bos.OS.Dir.fold_contents ~traverse:`Any ~elements:(`Sat is_slip)
+              (fun p acc -> p :: acc)
+              [] path
         end) in
     let server = new Lsp.lsp_server in
     match Lwt_main.run (Lsp.run server Lwt_io.stdin Lwt_io.stdout ()) with
