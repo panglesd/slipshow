@@ -31,7 +31,7 @@ class lsp_server =
       List.iter (fun (_, cond) -> Lwt_condition.broadcast cond ()) conds
   end
 
-let () =
+let run oc =
   let ic = Worker_io.create_in_channel () in
   let on_message ev =
     let ev = Ev.as_type ev in
@@ -49,5 +49,4 @@ let () =
   in
   let _unlistener = Ev.listen Brr_io.Message.Ev.message on_message G.target in
   let lsp_server = new lsp_server in
-  let oc_worker s = Js_of_ocaml.Worker.post_message (Js_of_ocaml.Js.string s) in
-  Lwt.async (fun () -> L.run lsp_server ic oc_worker ())
+  Lwt.async (fun () -> L.run lsp_server ic oc ())

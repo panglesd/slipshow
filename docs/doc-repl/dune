@@ -3,6 +3,11 @@
  (name main)
  (libraries slipshow code-mirror lsp_js fpath))
 
+(executable
+ (modes js)
+ (name worker)
+ (libraries lsp_worker))
+
 (rule
  (mode promote)
  (action
@@ -11,4 +16,4 @@
 (rule
  (mode promote)
  (action
-  (copy ../../src/lsp_js/worker/lsp_worker.bc.js worker.js)))
+  (copy worker.bc.js worker.js)))
