@@ -1,5 +1,6 @@
 (library
  (name lsp_worker)
+ (public_name slipshow.lsp_worker)
  (js_of_ocaml
   (javascript_files thread_stub.js))
  (libraries
