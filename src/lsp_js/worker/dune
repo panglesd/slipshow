@@ -1,6 +1,5 @@
-(executable
+(library
  (name lsp_worker)
- (modes js)
  (js_of_ocaml
   (javascript_files thread_stub.js))
  (libraries
