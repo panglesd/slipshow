@@ -85,12 +85,12 @@ let read ic buf off len =
   in
   loop off len
 
-(* Output channel: strips LSP framing and posts JSON via Worker *)
-type out_channel = unit
+(* Output channel: strips LSP framing and posts JSON via the function *)
+type out_channel = string -> unit
 
-let write () _ _ _ = Lwt.fail_with "IO_worker: raw write not used"
+let write _oc _ _ _ = Lwt.fail_with "IO_worker: raw write not used"
 
-let write_string () s =
+let write_string oc s =
   (* Linol writes "Content-Length: N\r\n\r\nJSON" in one call.
       Find the header/body separator and post just the JSON. *)
   let sep = "\r\n\r\n" in
@@ -100,7 +100,7 @@ let write_string () s =
     if i + sep_len > s_len then ()
     else if String.sub s i sep_len = sep then begin
       let json_str = String.sub s (i + sep_len) (s_len - i - sep_len) in
-      Js_of_ocaml.Worker.post_message (Js_of_ocaml.Js.string json_str)
+      oc json_str
     end
     else find (i + 1)
   in
