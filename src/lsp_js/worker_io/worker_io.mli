@@ -4,7 +4,7 @@
 include
   Linol.IO
     with type 'a t = 'a Lwt.t
-     and type out_channel = unit
+     and type out_channel = string -> unit
      and type env = unit
 
 val create_in_channel : unit -> in_channel
