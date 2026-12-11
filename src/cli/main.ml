@@ -251,7 +251,9 @@ module Lsp = struct
               [] path
         end) in
     let server = new Lsp.lsp_server in
-    match Lwt_main.run (Lsp.run server Lwt_io.stdin Lwt_io.stdout ()) with
+    match
+      Lwt_main.run (snd @@ Lsp.run server Lwt_io.stdin Lwt_io.stdout ())
+    with
     | () -> Ok ()
     | exception e ->
         let e = Printexc.to_string e in

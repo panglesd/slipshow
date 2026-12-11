@@ -49,4 +49,4 @@ let run oc =
   in
   let _unlistener = Ev.listen Brr_io.Message.Ev.message on_message G.target in
   let lsp_server = new lsp_server in
-  Lwt.async (fun () -> L.run lsp_server ic oc ())
+  Lwt.async (fun () -> snd @@ L.run lsp_server ic oc ())

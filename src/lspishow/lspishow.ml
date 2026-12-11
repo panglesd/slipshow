@@ -346,6 +346,12 @@ struct
             in
             ()
 
+      method root_htbl () =
+        match Config.Refresh.when_ () with
+        | Save -> Roots.saved
+        | Edit -> Roots.buffers
+        | Never -> Hashtbl.create 0
+
       method! on_req_initialize ~notify_back (params : InitializeParams.t) :
           InitializeResult.t Lwt.t =
         client_capabilities := Some params.capabilities;
@@ -364,15 +370,9 @@ struct
         let roots = Option.value root ~default:[] in
         let to_lsp_server = self#from_preview ~notify_back in
         let () =
-          let root_htbl () =
-            match Config.Refresh.when_ () with
-            | Save -> Roots.saved
-            | Edit -> Roots.buffers
-            | Never -> Hashtbl.create 0
-          in
-          let find_root x = Hashtbl.find_opt (root_htbl ()) x in
+          let find_root x = Hashtbl.find_opt (self#root_htbl ()) x in
           let list_roots () =
-            Hashtbl.to_seq_keys (root_htbl ()) |> List.of_seq
+            Hashtbl.to_seq_keys (self#root_htbl ()) |> List.of_seq
           in
           let send_info s = send_info ~notify_back "%s" s in
           P.start_preview ~send_info ~to_lsp_server (find_root, list_roots)
@@ -989,7 +989,7 @@ struct
     end
 
   let run (lsp_server : #lsp_server) ic oc () =
-    let server = Linol_lwt.create ~ic ~oc lsp_server in
+    let server = Linol_lwt.create ~ic ~oc (lsp_server :> Linol_lwt.server) in
     let shutdown () = lsp_server#get_status = `ReceivedExit in
-    Linol_lwt.run ~shutdown server
+    (server, Linol_lwt.run ~shutdown server)
 end
