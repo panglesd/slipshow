@@ -25,6 +25,10 @@
 - Runnable example snippets in docs have LSP support (#288)
 - Added GUI example snippets in the GUI reference and tutorial (#289)
 
+## Distribution
+
+- Discontinue Intel Mac precompiled binary support (#301)
+
 ## [v0.13.0] Juraslip Park (Satursday, the 5th of September, 2026)
 
 ### Added
