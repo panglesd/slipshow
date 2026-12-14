@@ -168,10 +168,112 @@ struct
                   element to improve robustness."
                  gui_id
 
+      method private send_event ~notify_back (root : Roots.root) ev =
+        let c = Proto.Server_to_client.to_string ev in
+        let params =
+          `Assoc
+            [
+              ("file", `String (Fpath.to_string root.units.entry_file));
+              ("payload", `String c);
+            ]
+        in
+        notify_back#send_notification
+        @@ Linol_lsp.Server_notification.UnknownNotification
+             (Linol_jsonrpc.Jsonrpc.Notification.create ~params
+                ~method_:"slipshow/preview/to-client" ())
+
+      method private root_htbl () =
+        match Config.Refresh.when_ () with
+        | Save -> Roots.saved
+        | Edit -> Roots.buffers
+        | Never -> Hashtbl.create 0
+
+      method private set_loop ~(notify_back : Linol_lwt.notify_back) s : unit =
+        let find_root x = Hashtbl.find_opt (self#root_htbl ()) x in
+        let open Lwt.Syntax in
+        let send_news (file : Fpath.t) (root : Server_types.root) =
+          let rec send () =
+            let* event = Lwt_condition.wait root.condition in
+            (* We reload root to get the updated value *)
+            let root = find_root file in
+            match root with
+            | None -> send ()
+            | Some root ->
+                Lwt.async (fun () ->
+                    self#send_event ~notify_back root
+                      (Preview_protocol.of_event root event));
+                send ()
+          in
+          send ()
+        in
+        let fpath = Fpath.v s in
+        Lwt.async @@ fun () ->
+        match find_root fpath with
+        | None -> Lwt.return_unit
+        | Some (root : Server_types.root) -> send_news fpath root
+
+      method! on_unknown_request ~notify_back:_ ~server_request:_ ~id:_ method_
+          _params =
+        match method_ with
+        | "slipshow/list-roots" ->
+            let res = Hashtbl.to_seq_keys (self#root_htbl ()) |> List.of_seq in
+            let res =
+              List.map (fun f -> f |> Fpath.to_string |> fun s -> `String s) res
+            in
+            Lwt.return (`List res)
+        | _ -> Lwt.return (`Assoc [])
+
+      method! on_unknown_notification ~notify_back { method_; params } =
+        match (method_, params) with
+        | "slipshow/watch-root", Some (`List [ `List [ `String s ] ]) ->
+            self#set_loop ~notify_back s;
+            Lwt.return_unit
+        | ( "slipshow/preview/to-server",
+            Some (`Assoc [ ("path", `String path); ("payload", `String s) ]) )
+          ->
+            let find_root x = Hashtbl.find_opt (self#root_htbl ()) x in
+            let () =
+              let fp = Fpath.v path in
+              match (Proto.Client_to_server.of_string s, find_root fp) with
+              | Some s, Some root -> self#from_preview ~notify_back s root
+              | None, _ | _, None -> ()
+            in
+            Lwt.return_unit
+        | _, _ -> Lwt.return_unit
+
       method private from_preview ~(notify_back : Linol_lwt.notify_back)
-          (event : Proto.Client_to_server.t) (root : Roots.root) =
+          (event : Proto.Client_to_server.t) (root : Roots.root) : unit =
         match event with
-        | Ping | UpdateFrom _ | Save_drawing (_, _) -> ()
+        | Ping -> ()
+        | Save_drawing (path, drawing) ->
+            let from = root.units.directory in
+            let path = Fpath.v path in
+            if Fpath.has_ext ".draw" path && Fpath.Map.mem path root.units.files
+            then
+              let path = Fpath.( // ) from path in
+              let res = Bos.OS.File.write path drawing in
+              match res with
+              | Ok () ->
+                  Lwt.async @@ fun () ->
+                  self#send_event ~notify_back root
+                    (Saved (Fpath.to_string path))
+              | Error (`Msg err) ->
+                  let msg =
+                    Format.asprintf "Could not write %a: %s" Fpath.pp path err
+                  in
+                  Lwt.async @@ fun () ->
+                  self#send_event ~notify_back root (Notify msg)
+            else
+              let msg =
+                Format.asprintf "Path %a is not part of the current unit"
+                  Fpath.pp path
+              in
+              Lwt.async @@ fun () ->
+              self#send_event ~notify_back root (Notify msg)
+        | UpdateFrom version ->
+            if not @@ String.equal version root.version then
+              Lwt.async @@ fun () ->
+              self#send_event ~notify_back root (Preview_protocol.update root)
         | Save_gui_position { id; coord } ->
             let ( let+ ) x f = Result.map f x in
             let ( let* ) x f = Result.bind x f in
@@ -364,15 +466,9 @@ struct
         let roots = Option.value root ~default:[] in
         let to_lsp_server = self#from_preview ~notify_back in
         let () =
-          let root_htbl () =
-            match Config.Refresh.when_ () with
-            | Save -> Roots.saved
-            | Edit -> Roots.buffers
-            | Never -> Hashtbl.create 0
-          in
-          let find_root x = Hashtbl.find_opt (root_htbl ()) x in
+          let find_root x = Hashtbl.find_opt (self#root_htbl ()) x in
           let list_roots () =
-            Hashtbl.to_seq_keys (root_htbl ()) |> List.of_seq
+            Hashtbl.to_seq_keys (self#root_htbl ()) |> List.of_seq
           in
           let send_info s = send_info ~notify_back "%s" s in
           P.start_preview ~send_info ~to_lsp_server (find_root, list_roots)
