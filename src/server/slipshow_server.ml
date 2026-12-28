@@ -1,14 +1,7 @@
-type to_server = Server.to_server =
-  | Update
-  | Control of Proto.Server_to_client.control
-  | ActivateGUI of Common_types.gui_id
-  | DeActivateGUI
-  | Notify of string
-
 type root = Server.root = {
   units : Slipshow.Ast.units;
   diagnostics : Diagnosis.t list;
-  condition : to_server Lwt_condition.t;
+  condition : Proto.Server_to_client.t Lwt_condition.t;
   version : string;
 }
 
@@ -42,15 +35,18 @@ let do_serve ~ports ~interface entry_point
     (compile :
       unit -> ((Slipshow.Ast.units * Diagnosis.t list) * Fpath.set, _) result) =
   let condition = Lwt_condition.create () in
+  let send_event ev = Lwt_condition.broadcast condition ev in
   let content = ref None in
   let callback () =
     let res = compile () in
     match res with
     | Error _ as e -> e
     | Ok ((units, diagnostics), deps) ->
-        content :=
-          Some { units; diagnostics; version = generate_version (); condition };
-        Lwt_condition.broadcast condition Update;
+        let root =
+          { units; diagnostics; version = generate_version (); condition }
+        in
+        content := Some root;
+        Lwt_condition.broadcast condition (Server_types.update root);
         Ok deps
   in
   let initial =
@@ -61,7 +57,39 @@ let do_serve ~ports ~interface entry_point
   let dream =
     let open Lwt.Syntax in
     let* res =
-      Server.do_serve ~interface ~to_lsp_server:None
+      Server.do_serve ~interface ~can_gui:false
+        ~to_lsp_server:(fun msg root ->
+          match msg with
+          | Ping -> Lwt_condition.broadcast root.condition Pong
+          | UpdateFrom version ->
+              if not @@ String.equal version root.version then
+                send_event (Server_types.update root)
+                (* else wait_for_event root roots file *)
+          | Save_drawing (path, drawing) ->
+              let from = root.units.directory in
+              let path = Fpath.v path in
+              if
+                Fpath.has_ext ".draw" path
+                && Fpath.Map.mem path root.units.files
+              then (
+                let path = Fpath.( // ) from path in
+                Dream.log "Saving drawing in %a with from %a" Fpath.pp path
+                  Fpath.pp from;
+                let res = Bos.OS.File.write path drawing in
+                match res with
+                | Ok () -> send_event (Saved (Fpath.to_string path))
+                | Error (`Msg err) ->
+                    let msg =
+                      Format.asprintf "Could not write %a: %s" Fpath.pp path err
+                    in
+                    send_event (Notify msg))
+              else
+                let msg =
+                  Format.asprintf "Path %a is not part of the current unit"
+                    Fpath.pp path
+                in
+                send_event (Notify msg)
+          | GotoLoc _ | Save_gui_position _ -> send_event Pong)
         ~ports:(Common_types.Ranges.to_list ports)
         ((fun _ -> !content), fun () -> [ Fpath.v "-" ])
     in

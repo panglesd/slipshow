@@ -6,8 +6,13 @@
  (modes js)
  (libraries brr code-mirror lsp_js))
 
+(executable
+ (name worker)
+ (modes js)
+ (libraries lsp_worker))
+
 (rule
- (copy ../worker/lsp_worker.bc.js lsp_worker.bc.js))
+ (copy worker.bc.js lsp_worker.bc.js))
 
 (alias
  (name default)

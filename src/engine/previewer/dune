@@ -9,4 +9,5 @@
   lwt
   ansi
   actions_arguments
-  common_types))
+  common_types
+  proto))

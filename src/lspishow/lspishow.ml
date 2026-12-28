@@ -191,18 +191,11 @@ struct
       method private set_loop ~(notify_back : Linol_lwt.notify_back) s : unit =
         let find_root x = Hashtbl.find_opt (self#root_htbl ()) x in
         let open Lwt.Syntax in
-        let send_news (file : Fpath.t) (root : Server_types.root) =
+        let send_news (root : Server_types.root) =
           let rec send () =
             let* event = Lwt_condition.wait root.condition in
-            (* We reload root to get the updated value *)
-            let root = find_root file in
-            match root with
-            | None -> send ()
-            | Some root ->
-                Lwt.async (fun () ->
-                    self#send_event ~notify_back root
-                      (Preview_protocol.of_event root event));
-                send ()
+            Lwt.async (fun () -> self#send_event ~notify_back root event);
+            send ()
           in
           send ()
         in
@@ -210,7 +203,7 @@ struct
         Lwt.async @@ fun () ->
         match find_root fpath with
         | None -> Lwt.return_unit
-        | Some (root : Server_types.root) -> send_news fpath root
+        | Some (root : Server_types.root) -> send_news root
 
       method! on_unknown_request ~notify_back:_ ~server_request:_ ~id:_ method_
           _params =
@@ -243,6 +236,7 @@ struct
 
       method private from_preview ~(notify_back : Linol_lwt.notify_back)
           (event : Proto.Client_to_server.t) (root : Roots.root) : unit =
+        let send_event ev = Lwt_condition.broadcast root.condition ev in
         match event with
         | Ping -> ()
         | Save_drawing (path, drawing) ->
@@ -251,29 +245,23 @@ struct
             if Fpath.has_ext ".draw" path && Fpath.Map.mem path root.units.files
             then
               let path = Fpath.( // ) from path in
-              let res = Bos.OS.File.write path drawing in
+              let res = P.write_file path drawing in
               match res with
-              | Ok () ->
-                  Lwt.async @@ fun () ->
-                  self#send_event ~notify_back root
-                    (Saved (Fpath.to_string path))
+              | Ok () -> send_event (Saved (Fpath.to_string path))
               | Error (`Msg err) ->
                   let msg =
                     Format.asprintf "Could not write %a: %s" Fpath.pp path err
                   in
-                  Lwt.async @@ fun () ->
-                  self#send_event ~notify_back root (Notify msg)
+                  send_event (Notify msg)
             else
               let msg =
                 Format.asprintf "Path %a is not part of the current unit"
                   Fpath.pp path
               in
-              Lwt.async @@ fun () ->
-              self#send_event ~notify_back root (Notify msg)
+              send_event (Notify msg)
         | UpdateFrom version ->
             if not @@ String.equal version root.version then
-              Lwt.async @@ fun () ->
-              self#send_event ~notify_back root (Preview_protocol.update root)
+              send_event (Server_types.update root)
         | Save_gui_position { id; coord } ->
             let ( let+ ) x f = Result.map f x in
             let ( let* ) x f = Result.bind x f in
@@ -642,7 +630,7 @@ struct
           when String.equal Common_types.Special_strings.gui gui -> (
             match Cmarkit.Attributes.id attrs with
             | Some (id, _) ->
-                Lwt_condition.broadcast root.condition (ActivateGUI (Id id))
+                Lwt_condition.broadcast root.condition (Replace (Some (Id id)))
             | None -> (
                 match
                   ( Cmarkit.Attributes.find Common_types.Special_strings.gui_id
@@ -653,9 +641,9 @@ struct
                 | ( Some (_, Some ({ v = gui_id; _ }, _)),
                     Some (_, Some ({ v = file; _ }, _)) ) ->
                     Lwt_condition.broadcast root.condition
-                      (ActivateGUI (Loc { file; gui_id }))
-                | _ -> Lwt_condition.broadcast root.condition DeActivateGUI))
-        | _ -> Lwt_condition.broadcast root.condition DeActivateGUI
+                      (Replace (Some (Loc { file; gui_id })))
+                | _ -> Lwt_condition.broadcast root.condition (Replace None)))
+        | _ -> Lwt_condition.broadcast root.condition (Replace None)
 
       method private on_req_document_highlight ~notify_back:_ ~uri ~id:_
           (params : DocumentHighlightParams.t) :
@@ -745,13 +733,15 @@ struct
                   Config.Refresh.set Edit;
                   Hashtbl.iter
                     (fun _ (root : Roots.root) ->
-                      Lwt_condition.broadcast root.condition Update)
+                      Lwt_condition.broadcast root.condition
+                        (Server_types.update root))
                     Roots.saved
               | Some (`String "Save") ->
                   Config.Refresh.set Save;
                   Hashtbl.iter
                     (fun _ (root : Roots.root) ->
-                      Lwt_condition.broadcast root.condition Update)
+                      Lwt_condition.broadcast root.condition
+                        (Server_types.update root))
                     Roots.buffers
               | None -> (
                   match List.assoc_opt "slipshow" x with

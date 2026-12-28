@@ -1,4 +1,4 @@
 (library
  (name roots)
  (public_name slipshow.roots)
- (libraries lwt slipshow diagnosis server_types))
+ (libraries lwt slipshow diagnosis server_types ansi))

@@ -38,3 +38,4 @@ val previous : previewer -> unit
 val activate_gui : previewer -> Common_types.gui_id -> unit
 val deactivate_gui : previewer -> unit
 val notify : previewer -> string -> unit
+val handle_message : previewer -> Proto.Server_to_client.t -> unit

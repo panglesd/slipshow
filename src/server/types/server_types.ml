@@ -1,15 +1,27 @@
-type to_server =
-  | Update
-  | Control of Proto.Server_to_client.control
-  | ActivateGUI of Common_types.gui_id
-  | DeActivateGUI
-  | Notify of string
-
 type root = {
   units : Slipshow.Ast.units;
   diagnostics : Diagnosis.t list;
-  condition : to_server Lwt_condition.t;
+  condition : Proto.Server_to_client.t Lwt_condition.t;
   version : string;
 }
 
 type roots = (Fpath.t -> root option) * (unit -> Fpath.t list)
+
+let update (root : root) =
+  let content =
+    Slipshow.delayed_from_units ~has_speaker_view:false root.units
+  in
+  let warnings = Slipshow.to_grace root.units root.diagnostics in
+  let warnings =
+    List.map
+      (Format.asprintf "%a@.@."
+         (Grace_ansi_renderer.pp_diagnostic ?config:None
+            ~code_to_string:Diagnosis.to_code))
+      warnings
+  in
+  let warnings = List.map (Ansi.process (Ansi.create ())) warnings in
+  let warnings = warnings |> String.concat "" in
+  let content =
+    { Proto.content = (content, warnings); version = root.version }
+  in
+  Proto.Server_to_client.Update content

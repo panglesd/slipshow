@@ -1,14 +1,7 @@
-type to_server = Server_types.to_server =
-  | Update
-  | Control of Proto.Server_to_client.control
-  | ActivateGUI of Common_types.gui_id
-  | DeActivateGUI
-  | Notify of string
-
 type root = Server_types.root = {
   units : Slipshow.Ast.units;
   diagnostics : Diagnosis.t list;
-  condition : to_server Lwt_condition.t;
+  condition : Proto.Server_to_client.t Lwt_condition.t;
   version : string;
 }
 
@@ -106,23 +99,13 @@ let preview can_gui (roots, get_roots) req =
       Dream.log "A browser reloaded";
       Dream.html (html_source file can_gui)
 
-let wait_for_event root roots file =
+let wait_for_event root =
   let open Lwt.Infix in
   let open Lwt.Syntax in
   let gate = Lwt_condition.wait root.condition >|= fun x -> `Master x in
   let timeout = Lwt_unix.sleep 7. >|= fun () -> `Pong in
   let* event = Lwt.pick [ gate; timeout ] in
-  match event with
-  | `Pong -> pong ()
-  | `Master event -> (
-      (* We reload root to get the updated value *)
-      let root = roots file in
-      match root with
-      | None ->
-          Dream.respond ~status:`Bad_Request
-            (Format.asprintf "File %a is not part of the possible preview"
-               Fpath.pp file)
-      | Some root -> send_event (Preview_protocol.of_event root event))
+  match event with `Pong -> pong () | `Master event -> send_event event
 
 let polling (roots, _get_roots) ~to_lsp_server req =
   let open Lwt.Syntax in
@@ -138,53 +121,40 @@ let polling (roots, _get_roots) ~to_lsp_server req =
       Dream.respond ~status:`Bad_Request
         (Format.asprintf "File %a is not part of the possible preview" Fpath.pp
            file)
+  | Some root ->
+      let* body = Dream.body req in
+      let msg = Proto.Client_to_server.UpdateFrom body in
+      let w = wait_for_event root in
+      let () = to_lsp_server msg root in
+      w
+
+let sending (roots, _get_roots) ~to_lsp_server req =
+  let open Lwt.Syntax in
+  let file = Dream.target req in
+  let file =
+    let n = String.length "/sending/" in
+    String.sub file n (String.length file - n)
+  in
+  let file = Fpath.v file in
+  let root = roots file in
+  match root with
+  | None ->
+      Dream.respond ~status:`Bad_Request
+        (Format.asprintf "File %a is not part of the possible preview" Fpath.pp
+           file)
   | Some root -> (
       let* body = Dream.body req in
       let msg = Proto.Client_to_server.of_string body in
       match msg with
       | None ->
           Dream.respond ~status:`Bad_Request "Error while decoding the payload"
-      | Some msg -> (
-          let () =
-            match to_lsp_server with
-            | None -> ()
-            | Some to_lsp_server -> to_lsp_server msg root
-          in
-          match msg with
-          | Ping -> pong ()
-          | UpdateFrom version ->
-              if not @@ String.equal version root.version then
-                send_event (Preview_protocol.update root)
-              else wait_for_event root roots file
-          | Save_drawing (path, drawing) ->
-              let from = root.units.directory in
-              let path = Fpath.v path in
-              if
-                Fpath.has_ext ".draw" path
-                && Fpath.Map.mem path root.units.files
-              then (
-                let path = Fpath.( // ) from path in
-                Dream.log "Saving drawing in %a with from %a" Fpath.pp path
-                  Fpath.pp from;
-                let res = Bos.OS.File.write path drawing in
-                match res with
-                | Ok () -> saved path
-                | Error (`Msg err) ->
-                    let msg =
-                      Format.asprintf "Could not write %a: %s" Fpath.pp path err
-                    in
-                    notify msg)
-              else
-                let msg =
-                  Format.asprintf "Path %a is not part of the current unit"
-                    Fpath.pp path
-                in
-                notify msg
-          | GotoLoc _ | Save_gui_position _ -> pong ()))
+      | Some msg ->
+          let () = to_lsp_server msg root in
+          Dream.respond "")
 
-let do_serve ~interface ~ports ~to_lsp_server (roots : roots) =
+let do_serve ~interface ~ports ~can_gui ~to_lsp_server (roots : roots) =
   let open Lwt.Syntax in
-  let can_gui = Option.is_some to_lsp_server in
+  (* let can_gui = Option.is_some to_lsp_server in *)
   let () = if Sys.unix then Sys.(set_signal sigpipe Signal_ignore) in
   (* We need this, otherwise the program is killed when sending a long string to
      a closed connection... See https://github.com/aantron/dream/issues/378 *)
@@ -199,6 +169,7 @@ let do_serve ~interface ~ports ~to_lsp_server (roots : roots) =
                Dream.get "/" (home_page can_gui roots);
                Dream.get "/preview/**" (preview can_gui roots);
                Dream.post "/polling/**" (polling roots ~to_lsp_server);
+               Dream.post "/sending/**" (sending roots ~to_lsp_server);
              ]
       in
       Ok ()

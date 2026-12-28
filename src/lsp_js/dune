@@ -7,5 +7,4 @@
   code-mirror.lsp-client
   brr
   linol.lsp
-  slipshow.previewer
-  preview_client))
+  slipshow.previewer))
