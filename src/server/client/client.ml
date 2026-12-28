@@ -1,7 +1,7 @@
 module B64 = Base64
 open Brr
 
-let uri =
+let uri kind =
   let ( let* ) x f = Result.bind x f in
   let ( let+ ) x f = Result.map f x in
   let uri = Window.location G.window in
@@ -14,15 +14,15 @@ let uri =
     with Invalid_argument s | Failure s ->
       Error (`Msg ("Error during unmarshalling: " ^ s))
   in
-  let route_segment = Jstr.v "polling" :: List.map Jstr.v route_segment in
+  let route_segment = Jstr.v kind :: List.map Jstr.v route_segment in
   Console.(log [ Jv.of_list Jv.of_jstr route_segment ]);
   let+ uri =
     Uri.with_path_segments uri route_segment |> Result.map_error (fun e -> `J e)
   in
   Uri.to_jstr uri
 
-let uri =
-  match uri with
+let uri kind =
+  match uri kind with
   | Error (`Msg s) ->
       Console.(error [ s ]);
       failwith s
@@ -31,6 +31,8 @@ let uri =
       Jv.throw (Jv.Error.message s)
   | Ok uri -> uri
 
+let uri_poll = uri "polling"
+let uri_send = uri "sending"
 let elem = El.find_first_by_selector (Jstr.v "#iframes") |> Option.get
 
 let warnings =
@@ -68,38 +70,32 @@ let handle_answer msg =
         | Server_to_client.Update data -> version := data.version
         | _ -> ()
       in
-      Preview_client.handle_message previewer msg
+      Previewer.handle_message previewer msg
 
 let proto_request_single ?signal uri msg =
   let open Brr_io.Fetch in
-  let body = Body.of_jstr !!(Client_to_server.to_string msg) in
+  let body = Body.of_jstr !!msg in
   let init = Request.init ~method':!!"post" ?signal ~body () in
   let req = Request.v ~init uri in
   Brr_io.Fetch.request req
 
 let proto_request uri msg =
-  let open Fut.Result_syntax in
-  let* raw_data =
-    let abort = Abort.controller () in
-    let timeout = G.set_timeout ~ms:10000 @@ fun () -> Abort.abort abort in
-    let signal = Abort.signal abort in
-    let open Fut.Syntax in
-    let* x = proto_request_single ~signal uri msg in
-    G.stop_timer timeout;
-    match x with
-    | Error _ as e -> Fut.return e
-    | Ok x ->
-        let x = Brr_io.Fetch.Response.as_body x in
-        Brr_io.Fetch.Body.text x
-  in
-  match Server_to_client.of_string (Jstr.to_string raw_data) with
-  | Some msg ->
-      handle_answer msg;
-      Fut.return (Ok ())
-  | None ->
-      Fut.return
-        (Error
-           (Jv.Error.v !!"Could not deserialize message from server to client"))
+  let abort = Abort.controller () in
+  let timeout = G.set_timeout ~ms:10000 @@ fun () -> Abort.abort abort in
+  let signal = Abort.signal abort in
+  let open Fut.Syntax in
+  let* x = proto_request_single ~signal uri msg in
+  G.stop_timer timeout;
+  match x with
+  | Error _ as e -> Fut.return e
+  | Ok x ->
+      let x = Brr_io.Fetch.Response.as_body x in
+      Brr_io.Fetch.Body.text x
+
+let proto_request_send msg =
+  proto_request uri_send (Client_to_server.to_string msg)
+
+let proto_request_poll id = proto_request uri_poll id
 
 let previewer' =
   let initial_stage =
@@ -119,16 +115,16 @@ let previewer' =
         Window.History.replace_state ~uri history
   in
   let save_drawing ~path ~content =
-    let _ = proto_request uri (Save_drawing (path, content)) in
+    let _ = proto_request_send (Save_drawing (path, content)) in
     ()
   in
   let save_coordinate ~id ~coord =
     let coord = Actions_arguments.Gui.to_string coord in
-    let _ = proto_request uri (Save_gui_position { id; coord }) in
+    let _ = proto_request_send (Save_gui_position { id; coord }) in
     ()
   in
   let goto_loc s =
-    let _ = proto_request uri (GotoLoc s) in
+    let _ = proto_request_send (GotoLoc s) in
     ()
   in
   let can_gui =
@@ -148,35 +144,46 @@ let set_disconnected () =
   El.set_class !!"connected" false connection_show;
   El.set_class !!"disconnected" true connection_show
 
-let rec do_and_retry uri msg =
+let do_and_retry msg =
   let open Fut.Syntax in
-  let* res = proto_request uri msg in
+  let try_ msg =
+    let+ res = proto_request_poll msg in
+    match res with
+    | Ok raw_data ->
+        let res =
+          match Server_to_client.of_string (Jstr.to_string raw_data) with
+          | Some msg ->
+              set_connected ();
+              Ok (handle_answer msg)
+          | None ->
+              Error (`Msg "Could not deserialize message from server to client")
+        in
+        res
+    | Error e -> Error (`Jv e)
+  in
+  let* res = try_ msg in
   match res with
-  | Ok () ->
-      set_connected ();
-      Fut.return ()
+  | Ok () -> Fut.return ()
   | Error e ->
       set_disconnected ();
       Console.error [ e ];
       let rec wait_for_reconnect () =
         let* () = Fut.tick ~ms:3000 in
-        let* result = proto_request uri Ping in
+        let* result = try_ "" in
         match result with
         | Error e ->
             Console.error [ e ];
             wait_for_reconnect ()
         | Ok () -> Fut.return ()
       in
-      let* () = wait_for_reconnect () in
-      set_connected ();
-      do_and_retry uri msg
+      wait_for_reconnect ()
 
-let recv uri () =
+let recv () =
   let rec recv_updates () =
     let open Fut.Syntax in
-    let* () = do_and_retry uri (UpdateFrom !version) in
+    let* () = do_and_retry !version in
     recv_updates ()
   in
   recv_updates ()
 
-let _ : unit Fut.t = recv uri ()
+let _ : unit Fut.t = recv ()

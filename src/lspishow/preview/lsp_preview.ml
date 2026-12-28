@@ -6,7 +6,7 @@ let initialize ~ports ~interface ~send_info ~to_lsp_server roots =
   let+ res =
     Slipshow_server.Server.do_serve ~interface
       ~ports:(Common_types.Ranges.to_list ports)
-      ~to_lsp_server:(Some to_lsp_server) roots
+      ~to_lsp_server ~can_gui:true roots
   in
   match res with
   | Error errs ->

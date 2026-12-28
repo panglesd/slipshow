@@ -10,5 +10,4 @@
   js_of_ocaml-lwt
   lspishow
   brr
-  worker_io
-  preview_protocol))
+  worker_io))

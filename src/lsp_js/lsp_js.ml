@@ -228,7 +228,7 @@ let preview ~errors_el preview_element (server, _client, root_uri) ~path =
         let data = Brr_io.Message.Ev.data ev in
         match Proto.Server_to_client.of_string data with
         | None -> ()
-        | Some msg -> Preview_client.handle_message previewer msg)
+        | Some msg -> Previewer.handle_message previewer msg)
       (Brr_io.Message.Port.as_target port1)
   in
   Brr_io.Message.Port.start port1

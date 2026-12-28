@@ -16,6 +16,7 @@ type previewer = {
   ids : string * string;
   include_speaker_view : bool;
   mutable should_refresh : bool;
+  mutable version : string;
 }
 
 let send_message panel payload =
@@ -126,6 +127,7 @@ let create_previewer ?(initial_stage = 0) ?(callback = fun _ -> ())
       preview_status;
       notifications_el;
       should_refresh = true;
+      version = "";
     }
   in
   let _ =
@@ -301,3 +303,17 @@ let activate_gui (previewer : previewer) id =
 let deactivate_gui (previewer : previewer) =
   let current_window = previewer.panels.(previewer.index) in
   send_message current_window DeActivateGUI
+
+let handle_message previewer msg =
+  match msg with
+  | Proto.Server_to_client.Pong -> ()
+  | Update data ->
+      if not @@ String.equal previewer.version data.version then (
+        previewer.version <- data.version;
+        preview_compiled previewer data.content)
+  | Control (Movement Forward) -> next previewer
+  | Control (Movement Backward) -> previous previewer
+  | Saved path -> notify previewer ("Saved drawing as: " ^ path)
+  | Notify msg -> notify previewer msg
+  | Replace (Some id) -> activate_gui previewer id
+  | Replace None -> deactivate_gui previewer

@@ -20,18 +20,11 @@ let saved port s = send_event port (Saved (Fpath.to_string s))
 let notify port s = send_event port (Notify s)
 let update port u = send_event port (Update u)
 
-let send_news (file : Fpath.t) (root : Server_types.root) port =
+let send_news (root : Server_types.root) port =
   let rec send () =
     let* event = Lwt_condition.wait root.condition in
-    (* We reload root to get the updated value *)
-    let root = !roots file in
-    match root with
-    | None ->
-        Brr.Console.(error [ "Something unexpected happened" ]);
-        send ()
-    | Some root ->
-        send_event port (Preview_protocol.of_event root event);
-        send ()
+    send_event port event;
+    send ()
   in
   send ()
 
@@ -40,27 +33,20 @@ let get_news fpath port =
    fun ev ->
     match !roots fpath with
     | None -> ()
-    | Some root -> (
+    | Some (root : Server_types.root) -> (
         let ev = Brr.Ev.as_type ev in
         let data = Brr_io.Message.Ev.data ev in
         let msg = Proto.Client_to_server.of_string data in
         match msg with
         | None ->
             Brr.Console.(error [ "Something unexpected happened in get_news" ])
-        | Some msg -> (
+        | Some msg ->
             let () =
               match !to_lsp_server with
               | None -> ()
               | Some to_lsp_server -> to_lsp_server msg root
             in
-            match msg with
-            | Ping -> pong port
-            | UpdateFrom version ->
-                if not @@ String.equal version root.version then
-                  send_event port (Preview_protocol.update root)
-                else ()
-            | Save_drawing _ -> ()
-            | GotoLoc _ | Save_gui_position _ -> pong port))
+            ())
   in
   listen_to ~port get_request
 
@@ -77,8 +63,8 @@ let connect fpath port =
       | Some (root : Server_types.root) -> Lwt.return root
     in
     let+ root = get_root () in
-    send_event port (Preview_protocol.update root);
-    let _send : unit Lwt.t = send_news fpath root port in
+    send_event port (Server_types.update root);
+    let _send : unit Lwt.t = send_news root port in
     ()
   in
   ()
