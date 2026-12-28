@@ -188,22 +188,27 @@ struct
         | Edit -> Roots.buffers
         | Never -> Hashtbl.create 0
 
+      val event_loops = Hashtbl.create 10
+
       method private set_loop ~(notify_back : Linol_lwt.notify_back) s : unit =
-        let find_root x = Hashtbl.find_opt (self#root_htbl ()) x in
-        let open Lwt.Syntax in
-        let send_news (root : Server_types.root) =
-          let rec send () =
-            let* event = Lwt_condition.wait root.condition in
-            Lwt.async (fun () -> self#send_event ~notify_back root event);
-            send ()
-          in
-          send ()
-        in
-        let fpath = Fpath.v s in
-        Lwt.async @@ fun () ->
-        match find_root fpath with
-        | None -> Lwt.return_unit
-        | Some (root : Server_types.root) -> send_news root
+        match Hashtbl.mem event_loops s with
+        | true -> ()
+        | false ->
+            let () = Hashtbl.add event_loops s () in
+            let find_root x = Hashtbl.find_opt (self#root_htbl ()) x in
+            let open Lwt.Syntax in
+            let fpath = Fpath.v s in
+            let rec send_news () =
+              match find_root fpath with
+              | None ->
+                  Hashtbl.remove event_loops s;
+                  Lwt.return_unit
+              | Some (root : Server_types.root) ->
+                  let* event = Lwt_condition.wait root.condition in
+                  Lwt.async (fun () -> self#send_event ~notify_back root event);
+                  send_news ()
+            in
+            Lwt.async @@ fun () -> send_news ()
 
       method! on_unknown_request ~notify_back:_ ~server_request:_ ~id:_ method_
           _params =
