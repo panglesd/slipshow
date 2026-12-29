@@ -7,6 +7,7 @@ type root = Server_types.root = {
 
 type t = (Fpath.t, root) Hashtbl.t
 
+let added : unit Lwt_condition.t = Lwt_condition.create ()
 let buffers : t = Hashtbl.create 10
 let saved : t = Hashtbl.create 10
 
@@ -19,6 +20,7 @@ let update_root ~should_broadcast read_file roots_state units root =
     Slipshow.Compile.compile_all ~embed_loc:true ~directory ~read_file units
       root
   in
+  let is_new = not (Hashtbl.mem roots_state root) in
   let condition, old_version, broadcasting =
     match Hashtbl.find_opt roots_state root with
     | None -> (Lwt_condition.create (), generate_version (), false)
@@ -27,6 +29,7 @@ let update_root ~should_broadcast read_file roots_state units root =
   let version = if should_broadcast then generate_version () else old_version in
   let updated = { units; diagnostics; condition; version } in
   Hashtbl.replace roots_state root updated;
+  if is_new then Lwt_condition.broadcast added ();
   if broadcasting then
     Lwt_condition.broadcast condition (Server_types.update updated);
   updated
