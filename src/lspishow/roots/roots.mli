@@ -20,3 +20,5 @@ val update_root :
   Slipshow.Ast.unit' Fpath.map ->
   Fpath.t ->
   root
+
+val added : unit Lwt_condition.t

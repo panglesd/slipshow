@@ -6,7 +6,7 @@ type request_handler = {
   request : 'a. 'a Linol_lsp.Server_request.t -> 'a Fut.t option;
 }
 
-let custom_handler ~request msg =
+let custom_handler ~request ~notification msg =
   let { request } = request in
   let ( let* ) x f = match x with Ok x -> f x | _ -> None in
   let yojson = Yojson.Safe.from_string (Jstr.to_string msg) in
@@ -25,8 +25,11 @@ let custom_handler ~request msg =
             let yojson = Linol_jsonrpc.Jsonrpc.Response.yojson_of_t response in
             Yojson.Safe.to_string yojson
           in
-          Some fut)
-  | Response _ | Notification _ | Batch_response _ | Batch_call _ -> None
+          Some (`Answer fut))
+  | Notification n ->
+      let* notif = Linol_lsp.Server_notification.of_jsonrpc n in
+      if notification notif then Some `Notif else None
+  | Response _ | Batch_response _ | Batch_call _ -> None
 
 let editor client ~uri =
   let workspace = LSPClient.workspace client in
@@ -137,6 +140,29 @@ let extension_handler : type a.
 let extension_handler client =
   { request = (fun x -> extension_handler client x) }
 
+let previewers = Hashtbl.create 10
+
+let preview_to_client : string -> Proto.Server_to_client.t -> unit =
+ fun file notif ->
+  let previewers = Hashtbl.find_all previewers file in
+  List.iter
+    (fun previewer -> Previewer.handle_message previewer notif)
+    previewers
+
+let notification_handler _client (x : Linol_lsp.Server_notification.t) =
+  match x with
+  | UnknownNotification
+      {
+        method_ = "slipshow/preview/to-client";
+        params =
+          Some (`Assoc [ ("file", `String entry_file); ("payload", `String c) ]);
+      } ->
+      Option.iter
+        (preview_to_client entry_file)
+        (Proto.Server_to_client.of_string c);
+      true
+  | _ -> false
+
 (* Taken from
    https://github.com/voodoos/merlin-js/blob/a7367198d332f153ed27de2136d3c6a4af8e206f/example/merlin-lsp-js/main.ml *)
 let worker_transport ~custom_handler (worker : Worker.t) : Transport.t =
@@ -146,7 +172,8 @@ let worker_transport ~custom_handler (worker : Worker.t) : Transport.t =
     let msg = Jv.to_jstr data in
     match custom_handler msg with
     | None -> List.iter (fun h -> Transport.Handler.call h msg) !handlers
-    | Some answer -> Fut.await answer (Worker.post worker)
+    | Some (`Answer answer) -> Fut.await answer (Worker.post worker)
+    | Some `Notif -> ()
   in
   let _listener =
     Ev.listen Brr_io.Message.Ev.message listener (Worker.as_target worker)
@@ -158,10 +185,6 @@ let worker_transport ~custom_handler (worker : Worker.t) : Transport.t =
         List.filter
           (fun h -> not @@ Transport.Handler.equal h handler)
           !handlers)
-
-let send port msg =
-  let msg = Proto.Client_to_server.to_string msg in
-  Brr_io.Message.Port.post port msg
 
 type server = Worker.t * LSPClient.t * Linol_lsp.Lsp.Uri.t
 
@@ -179,7 +202,10 @@ let create_server ?(root_uri = "file:///workspace") worker_url =
     in
     LSPClient.create ~config ()
   in
-  let custom_handler = custom_handler ~request:(extension_handler client) in
+  let custom_handler =
+    custom_handler ~request:(extension_handler client)
+      ~notification:(notification_handler client)
+  in
   let transport = worker_transport ~custom_handler worker in
   let client = LSPClient.connect client transport in
   let+ () = LSPClient.initializing client in
@@ -196,39 +222,34 @@ let extension (_server, client, root_uri) ~path =
   let file_uri = uri_append root_uri path in
   LSPClient.plugin client ~file_uri ~language_id:"markdown" ()
 
-let preview ~errors_el preview_element (server, _client, root_uri) ~path =
-  let file_uri = uri_append root_uri path in
-  let port1, port2 =
-    let channel = Brr_io.Message.Channel.create () in
-    (Brr_io.Message.Channel.port1 channel, Brr_io.Message.Channel.port2 channel)
+let preview ~errors_el preview_element (_server, client, root_uri) ~path =
+  let file =
+    uri_append root_uri path |> Linol_lsp.Lsp.Uri.of_string
+    |> Linol_lsp.Lsp.Uri.to_path
   in
   let () =
-    let transfer = [ Brr_io.Message.transfer port2 ] in
-    let opts = Brr_io.Message.opts ~transfer () in
-    Worker.post ~opts server file_uri
+    let params = Jv.obj [| ("path", Jv.of_string file) |] in
+    LSPClient.notification client ~method_:"slipshow/watch-root" ~params
+  in
+  let send_event ev =
+    let s = Proto.Client_to_server.to_string ev in
+    let params =
+      Jv.obj [| ("path", Jv.of_string file); ("payload", Jv.of_string s) |]
+    in
+    LSPClient.notification client ~method_:"slipshow/preview/to-server" ~params
   in
   let goto_loc : Common_types.gui_id -> unit =
-   fun loc -> send port1 (Proto.Client_to_server.GotoLoc loc)
+   fun loc -> send_event (GotoLoc loc)
   in
   let save_coordinate :
       id:Common_types.gui_id -> coord:Actions_arguments.Gui.t -> unit =
    fun ~id ~coord ->
     let coord = Actions_arguments.Gui.to_string coord in
-    send port1 (Proto.Client_to_server.Save_gui_position { id; coord })
+    send_event (Save_gui_position { id; coord })
   in
   let previewer =
     Previewer.create_previewer ~save_coordinate ~goto_loc
       ~include_speaker_view:false ~steal_focus:false ~can_save:false
       ~can_gui:true ~errors_el preview_element
   in
-  let _unlistener =
-    Brr.Ev.listen Brr_io.Message.Ev.message
-      (fun ev ->
-        let ev = Brr.Ev.as_type ev in
-        let data = Brr_io.Message.Ev.data ev in
-        match Proto.Server_to_client.of_string data with
-        | None -> ()
-        | Some msg -> Previewer.handle_message previewer msg)
-      (Brr_io.Message.Port.as_target port1)
-  in
-  Brr_io.Message.Port.start port1
+  Hashtbl.add previewers file previewer

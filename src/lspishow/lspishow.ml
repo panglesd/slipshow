@@ -191,24 +191,32 @@ struct
       val event_loops = Hashtbl.create 10
 
       method private set_loop ~(notify_back : Linol_lwt.notify_back) s : unit =
-        match Hashtbl.mem event_loops s with
-        | true -> ()
-        | false ->
-            let () = Hashtbl.add event_loops s () in
-            let find_root x = Hashtbl.find_opt (self#root_htbl ()) x in
-            let open Lwt.Syntax in
-            let fpath = Fpath.v s in
-            let rec send_news () =
-              match find_root fpath with
-              | None ->
-                  Hashtbl.remove event_loops s;
-                  Lwt.return_unit
-              | Some (root : Server_types.root) ->
-                  let* event = Lwt_condition.wait root.condition in
-                  Lwt.async (fun () -> self#send_event ~notify_back root event);
-                  send_news ()
-            in
-            Lwt.async @@ fun () -> send_news ()
+        let open Lwt.Syntax in
+        let fpath = Fpath.v s in
+        let find_root () = Hashtbl.find_opt (self#root_htbl ()) fpath in
+        let send root event =
+          Lwt.async (fun () -> self#send_event ~notify_back root event)
+        in
+        let send_current () =
+          Option.iter
+            (fun root -> send root (Server_types.update root))
+            (find_root ())
+        in
+        send_current ();
+        if not (Hashtbl.mem event_loops s) then (
+          Hashtbl.add event_loops s ();
+          let rec loop () =
+            match find_root () with
+            | None ->
+                let* () = Lwt_condition.wait Roots.added in
+                send_current ();
+                loop ()
+            | Some (root : Server_types.root) ->
+                let* event = Lwt_condition.wait root.condition in
+                send root event;
+                loop ()
+          in
+          Lwt.async loop)
 
       method! on_unknown_request ~notify_back:_ ~server_request:_ ~id:_ method_
           _params =
@@ -223,7 +231,7 @@ struct
 
       method! on_unknown_notification ~notify_back { method_; params } =
         match (method_, params) with
-        | "slipshow/watch-root", Some (`List [ `List [ `String s ] ]) ->
+        | "slipshow/watch-root", Some (`Assoc [ ("path", `String s) ]) ->
             self#set_loop ~notify_back s;
             Lwt.return_unit
         | ( "slipshow/preview/to-server",
