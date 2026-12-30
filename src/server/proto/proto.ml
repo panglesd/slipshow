@@ -1,13 +1,11 @@
-type 'a versionned = { content : 'a; version : string }
+type 'a versionned = { content : 'a; version : string } [@@deriving yojson]
 
-module Marsharializing = struct
-  let to_string x = Marshal.to_string x [] |> Base64.encode_string
+let encode to_yojson x = Yojson.Safe.to_string (to_yojson x)
 
-  let of_string s =
-    let ( let* ) x f = match x with Ok x -> f x | Error _ -> None in
-    let* x = Base64.decode s in
-    try Some (Marshal.from_string x 0) with _ -> None
-end
+let decode of_yojson s =
+  match Yojson.Safe.from_string s with
+  | json -> Result.to_option (of_yojson json)
+  | exception Yojson.Json_error _ -> None
 
 module Client_to_server = struct
   type t =
@@ -16,13 +14,15 @@ module Client_to_server = struct
     | Save_drawing of string * string (* path * content *)
     | Save_gui_position of { id : Common_types.gui_id; coord : string }
     | GotoLoc of Common_types.gui_id
+  [@@deriving yojson]
 
-  include Marsharializing
+  let to_string = encode to_yojson
+  let of_string = decode of_yojson
 end
 
 module Server_to_client = struct
-  type movement = Forward | Backward
-  type control = Movement of movement
+  type movement = Forward | Backward [@@deriving yojson]
+  type control = Movement of movement [@@deriving yojson]
 
   type t =
     | Pong
@@ -31,6 +31,8 @@ module Server_to_client = struct
     | Saved of string
     | Notify of string
     | Replace of Common_types.gui_id option
+  [@@deriving yojson]
 
-  include Marsharializing
+  let to_string = encode to_yojson
+  let of_string = decode of_yojson
 end

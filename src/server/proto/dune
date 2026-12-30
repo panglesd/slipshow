@@ -1,4 +1,6 @@
 (library
  (name proto)
  (public_name slipshow.proto)
- (libraries base64 slipshow common_types))
+ (preprocess
+  (pps ppx_deriving_yojson))
+ (libraries yojson slipshow common_types))

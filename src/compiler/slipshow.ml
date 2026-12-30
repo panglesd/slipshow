@@ -269,7 +269,7 @@ let embed_in_page ~files ~has_speaker_view ~slipshow_js content ~has ~math_link
   (start, end_, has_speaker_view)
 
 type starting_state = int
-type delayed = string * string * bool
+type delayed = string * string * bool [@@deriving yojson]
 
 let delayed_to_string s = Marshal.to_string s [] |> Base64.encode_string
 
