@@ -137,9 +137,12 @@ let create_previewer ?(initial_stage = 0) ?(callback = fun _ -> ())
         let> source = Brr_io.Message.Ev.source (Ev.as_type event) in
         let source_name = Jv.get source "name" |> Jv.to_string in
         let raw_data : Jv.t = Brr_io.Message.Ev.data (Ev.as_type event) in
-        let msg = Msg.of_jv raw_data in
         let from_current = String.equal source_name ids.(p.index)
         and from_other = String.equal source_name ids.(1 - p.index) in
+        (* Other windows can send messages in a different format *)
+        let msg =
+          if from_current || from_other then Msg.of_jv raw_data else None
+        in
         if from_current then
           match msg with
           | Some { payload = State (new_stage, _mode); id = _ } ->
