@@ -4,11 +4,13 @@
 (executable
  (name example)
  (modes js)
+ (modules example)
  (libraries brr code-mirror lsp_js))
 
 (executable
  (name worker)
  (modes js)
+ (modules worker)
  (libraries lsp_worker))
 
 (rule
