@@ -3,11 +3,4 @@
  (public_name slipshow.lsp_worker)
  (js_of_ocaml
   (javascript_files thread_stub.js))
- (libraries
-  linol
-  lwt
-  js_of_ocaml
-  js_of_ocaml-lwt
-  lspishow
-  brr
-  worker_io))
+ (libraries linol lwt js_of_ocaml js_of_ocaml-lwt lspishow brr worker_io))

@@ -1,11 +1,13 @@
 (executable
  (modes js)
  (name main)
+ (modules main)
  (libraries slipshow code-mirror lsp_js fpath))
 
 (executable
  (modes js)
  (name worker)
+ (modules worker)
  (libraries lsp_worker))
 
 (rule
