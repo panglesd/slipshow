@@ -202,6 +202,14 @@ struct
             (fun root -> send root (Server_types.update root))
             (find_root ())
         in
+        let generation = ref 0 in
+        let send_when_settled () =
+          incr generation;
+          let current = !generation in
+          Lwt.async (fun () ->
+              let+ () = P.sleep 0.1 in
+              if Int.equal current !generation then send_current ())
+        in
         send_current ();
         if not (Hashtbl.mem event_loops s) then (
           Hashtbl.add event_loops s ();
@@ -213,7 +221,11 @@ struct
                 loop ()
             | Some (root : Server_types.root) ->
                 let* event = Lwt_condition.wait root.condition in
-                send root event;
+                let () =
+                  match (event : Proto.Server_to_client.t) with
+                  | Update _ -> send_when_settled ()
+                  | _ -> send root event
+                in
                 loop ()
           in
           Lwt.async loop)
