@@ -1,6 +1,8 @@
 (library
  (name slipshow)
  (public_name slipshow)
+ (preprocess
+  (pps ppx_deriving_yojson))
  (libraries
   cmarkit
   data_files

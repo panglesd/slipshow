@@ -6,7 +6,7 @@ module Id_map = Id_map
 module Action_plan = Action_plan
 
 type starting_state = int
-type delayed
+type delayed = string * string * bool [@@deriving yojson]
 
 (** The additional string in the two functions below correspond to the warnings
 *)

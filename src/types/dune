@@ -3,4 +3,4 @@
  (public_name slipshow.common_types)
  (libraries sexplib fmt)
  (preprocess
-  (pps ppx_sexp_conv)))
+  (pps ppx_sexp_conv ppx_deriving_yojson)))
