@@ -246,8 +246,10 @@ struct
             self#set_loop ~notify_back s;
             Lwt.return_unit
         | ( "slipshow/preview/to-server",
-            Some (`Assoc [ ("path", `String path); ("payload", `String s) ]) )
-          ->
+            Some
+              (`Assoc
+                 ( [ ("path", `String path); ("payload", `String s) ]
+                 | [ ("payload", `String s); ("path", `String path) ] )) ) ->
             let find_root x = Hashtbl.find_opt (self#root_htbl ()) x in
             let () =
               let fp = Fpath.v path in
@@ -744,6 +746,15 @@ struct
 
       method private receive_config ~notify_back conf =
         let () = Format.eprintf "Configuration: %a\n%!" Yojson.Safe.pp conf in
+        let set_refresh trigger ~previous_roots =
+          Config.Refresh.set trigger;
+          Hashtbl.iter
+            (fun _ (root : Roots.root) -> Server_types.broadcast_update root)
+            previous_roots;
+          (* Some previews might be waiting for a root that was missing with the
+             previous setting, but exists with the new one. *)
+          Lwt_condition.broadcast Roots.added ()
+        in
         (* Depending on whether it answers a request for settings or a it notifies
          a setting changes by itself, the server won't send the same json. In
          one case it is sent as "slipshow.refreshOn" and in another as
@@ -754,17 +765,9 @@ struct
           | `Assoc x -> (
               match List.assoc_opt "refreshOn" x with
               | Some (`String "Key stroke") ->
-                  Config.Refresh.set Edit;
-                  Hashtbl.iter
-                    (fun _ (root : Roots.root) ->
-                      Server_types.broadcast_update root)
-                    Roots.saved
+                  set_refresh Edit ~previous_roots:Roots.saved
               | Some (`String "Save") ->
-                  Config.Refresh.set Save;
-                  Hashtbl.iter
-                    (fun _ (root : Roots.root) ->
-                      Server_types.broadcast_update root)
-                    Roots.buffers
+                  set_refresh Save ~previous_roots:Roots.buffers
               | None -> (
                   match List.assoc_opt "slipshow" x with
                   | Some x -> decode_payload x
