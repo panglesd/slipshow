@@ -109,8 +109,7 @@ struct
         notify_back#send_notification notif
       in
       match root with
-      | Some { condition; _ } ->
-          Lwt_condition.broadcast condition (Notify message)
+      | Some root -> Server_types.broadcast root (Notify message)
       | None -> ()
     in
     Format.kasprintf k msg
@@ -222,9 +221,9 @@ struct
             | Some (root : Server_types.root) ->
                 let* event = Lwt_condition.wait root.condition in
                 let () =
-                  match (event : Proto.Server_to_client.t) with
-                  | Update _ -> send_when_settled ()
-                  | _ -> send root event
+                  match (event : Server_types.event) with
+                  | Updated _ -> send_when_settled ()
+                  | Message event -> send root event
                 in
                 loop ()
           in
@@ -261,7 +260,7 @@ struct
 
       method private from_preview ~(notify_back : Linol_lwt.notify_back)
           (event : Proto.Client_to_server.t) (root : Roots.root) : unit =
-        let send_event ev = Lwt_condition.broadcast root.condition ev in
+        let send_event ev = Server_types.broadcast root ev in
         match event with
         | Ping -> ()
         | Save_drawing (path, drawing) ->
@@ -286,7 +285,7 @@ struct
               send_event (Notify msg)
         | UpdateFrom version ->
             if not @@ String.equal version root.version then
-              send_event (Server_types.update root)
+              Server_types.broadcast_update root
         | Save_gui_position { id; coord } ->
             let ( let+ ) x f = Result.map f x in
             let ( let* ) x f = Result.bind x f in
@@ -655,7 +654,7 @@ struct
           when String.equal Common_types.Special_strings.gui gui -> (
             match Cmarkit.Attributes.id attrs with
             | Some (id, _) ->
-                Lwt_condition.broadcast root.condition (Replace (Some (Id id)))
+                Server_types.broadcast root (Replace (Some (Id id)))
             | None -> (
                 match
                   ( Cmarkit.Attributes.find Common_types.Special_strings.gui_id
@@ -665,10 +664,10 @@ struct
                 with
                 | ( Some (_, Some ({ v = gui_id; _ }, _)),
                     Some (_, Some ({ v = file; _ }, _)) ) ->
-                    Lwt_condition.broadcast root.condition
+                    Server_types.broadcast root
                       (Replace (Some (Loc { file; gui_id })))
-                | _ -> Lwt_condition.broadcast root.condition (Replace None)))
-        | _ -> Lwt_condition.broadcast root.condition (Replace None)
+                | _ -> Server_types.broadcast root (Replace None)))
+        | _ -> Server_types.broadcast root (Replace None)
 
       method private on_req_document_highlight ~notify_back:_ ~uri ~id:_
           (params : DocumentHighlightParams.t) :
@@ -758,15 +757,13 @@ struct
                   Config.Refresh.set Edit;
                   Hashtbl.iter
                     (fun _ (root : Roots.root) ->
-                      Lwt_condition.broadcast root.condition
-                        (Server_types.update root))
+                      Server_types.broadcast_update root)
                     Roots.saved
               | Some (`String "Save") ->
                   Config.Refresh.set Save;
                   Hashtbl.iter
                     (fun _ (root : Roots.root) ->
-                      Lwt_condition.broadcast root.condition
-                        (Server_types.update root))
+                      Server_types.broadcast_update root)
                     Roots.buffers
               | None -> (
                   match List.assoc_opt "slipshow" x with
@@ -1076,8 +1073,7 @@ struct
         let make_root_go_next roots root =
           match Hashtbl.find_opt roots root with
           | None -> ()
-          | Some { Roots.condition; _ } ->
-              Lwt_condition.broadcast condition (Control c)
+          | Some root -> Server_types.broadcast root (Control c)
         in
         Fpath.Set.iter (make_root_go_next Roots.buffers) roots;
         Fpath.Set.iter (make_root_go_next Roots.saved) roots

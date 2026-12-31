@@ -1,7 +1,7 @@
 type root = Server_types.root = {
   units : Slipshow.Ast.units;
   diagnostics : Diagnosis.t list;
-  condition : Proto.Server_to_client.t Lwt_condition.t;
+  condition : Server_types.event Lwt_condition.t;
   version : string;
 }
 
@@ -105,7 +105,10 @@ let wait_for_event root =
   let gate = Lwt_condition.wait root.condition >|= fun x -> `Master x in
   let timeout = Lwt_unix.sleep 7. >|= fun () -> `Pong in
   let* event = Lwt.pick [ gate; timeout ] in
-  match event with `Pong -> pong () | `Master event -> send_event event
+  match event with
+  | `Pong -> pong ()
+  | `Master (Server_types.Message event) -> send_event event
+  | `Master (Updated event) -> send_event (Lazy.force event)
 
 let polling (roots, _get_roots) ~to_lsp_server req =
   let open Lwt.Syntax in
