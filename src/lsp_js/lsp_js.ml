@@ -140,16 +140,19 @@ let extension_handler : type a.
 let extension_handler client =
   { request = (fun x -> extension_handler client x) }
 
-let previewers = Hashtbl.create 10
-
-let preview_to_client : string -> Proto.Server_to_client.t -> unit =
- fun file notif ->
+let preview_to_client :
+    (string, Previewer.previewer) Hashtbl.t ->
+    string ->
+    Proto.Server_to_client.t ->
+    unit =
+ fun previewers file notif ->
   let previewers = Hashtbl.find_all previewers file in
   List.iter
     (fun previewer -> Previewer.handle_message previewer notif)
     previewers
 
-let notification_handler _client (x : Linol_lsp.Server_notification.t) =
+let notification_handler previewers _client
+    (x : Linol_lsp.Server_notification.t) =
   match x with
   | UnknownNotification
       {
@@ -158,7 +161,7 @@ let notification_handler _client (x : Linol_lsp.Server_notification.t) =
           Some (`Assoc [ ("file", `String entry_file); ("payload", `String c) ]);
       } ->
       Option.iter
-        (preview_to_client entry_file)
+        (preview_to_client previewers entry_file)
         (Proto.Server_to_client.of_string c);
       true
   | _ -> false
@@ -186,7 +189,11 @@ let worker_transport ~custom_handler (worker : Worker.t) : Transport.t =
           (fun h -> not @@ Transport.Handler.equal h handler)
           !handlers)
 
-type server = Worker.t * LSPClient.t * Linol_lsp.Lsp.Uri.t
+type server =
+  Worker.t
+  * LSPClient.t
+  * Linol_lsp.Lsp.Uri.t
+  * (string, Previewer.previewer) Hashtbl.t
 
 let create_server ?(root_uri = "file:///workspace") worker_url =
   let worker = Worker.create (Jstr.v worker_url) in
@@ -194,6 +201,7 @@ let create_server ?(root_uri = "file:///workspace") worker_url =
   let extensions =
     Document_highlight.extension () :: Extensions.language_server_extensions ()
   in
+  let previewers = Hashtbl.create 10 in
   let client =
     let config =
       (* AI thinks the default timeout, 3s, is too short for the worker's first
@@ -204,13 +212,13 @@ let create_server ?(root_uri = "file:///workspace") worker_url =
   in
   let custom_handler =
     custom_handler ~request:(extension_handler client)
-      ~notification:(notification_handler client)
+      ~notification:(notification_handler previewers client)
   in
   let transport = worker_transport ~custom_handler worker in
   let client = LSPClient.connect client transport in
   let+ () = LSPClient.initializing client in
   let root_uri = Linol_lsp.Lsp.Uri.of_string root_uri in
-  (worker, client, root_uri)
+  (worker, client, root_uri, previewers)
 
 let uri_append root_uri path =
   let root_uri = root_uri |> Linol_lsp.Lsp.Uri.to_path |> Fpath.v in
@@ -218,11 +226,12 @@ let uri_append root_uri path =
   file_path |> Fpath.normalize |> Fpath.to_string |> Linol_lsp.Lsp.Uri.of_path
   |> Linol_lsp.Lsp.Uri.to_string
 
-let extension (_server, client, root_uri) ~path =
+let extension (_server, client, root_uri, _previewers) ~path =
   let file_uri = uri_append root_uri path in
   LSPClient.plugin client ~file_uri ~language_id:"markdown" ()
 
-let preview ~errors_el preview_element (_server, client, root_uri) ~path =
+let preview ~errors_el preview_element (_server, client, root_uri, previewers)
+    ~path =
   let file =
     uri_append root_uri path |> Linol_lsp.Lsp.Uri.of_string
     |> Linol_lsp.Lsp.Uri.to_path
