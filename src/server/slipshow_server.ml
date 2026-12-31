@@ -1,7 +1,7 @@
 type root = Server.root = {
   units : Slipshow.Ast.units;
   diagnostics : Diagnosis.t list;
-  condition : Proto.Server_to_client.t Lwt_condition.t;
+  condition : Server_types.event Lwt_condition.t;
   version : string;
 }
 
@@ -35,7 +35,6 @@ let do_serve ~ports ~interface entry_point
     (compile :
       unit -> ((Slipshow.Ast.units * Diagnosis.t list) * Fpath.set, _) result) =
   let condition = Lwt_condition.create () in
-  let send_event ev = Lwt_condition.broadcast condition ev in
   let content = ref None in
   let callback () =
     let res = compile () in
@@ -46,7 +45,7 @@ let do_serve ~ports ~interface entry_point
           { units; diagnostics; version = generate_version (); condition }
         in
         content := Some root;
-        Lwt_condition.broadcast condition (Server_types.update root);
+        Server_types.broadcast_update root;
         Ok deps
   in
   let initial =
@@ -59,11 +58,12 @@ let do_serve ~ports ~interface entry_point
     let* res =
       Server.do_serve ~interface ~can_gui:false
         ~to_lsp_server:(fun msg root ->
+          let send_event ev = Server_types.broadcast root ev in
           match msg with
-          | Ping -> Lwt_condition.broadcast root.condition Pong
+          | Ping -> send_event Pong
           | UpdateFrom version ->
               if not @@ String.equal version root.version then
-                send_event (Server_types.update root)
+                Server_types.broadcast_update root
                 (* else wait_for_event root roots file *)
           | Save_drawing (path, drawing) ->
               let from = root.units.directory in

@@ -1,7 +1,7 @@
 type root = Server_types.root = {
   units : Slipshow.Ast.units;
   diagnostics : Diagnosis.t list;
-  condition : Proto.Server_to_client.t Lwt_condition.t;
+  condition : Server_types.event Lwt_condition.t;
   version : string;
 }
 
@@ -30,6 +30,5 @@ let update_root ~should_broadcast read_file roots_state units root =
   let updated = { units; diagnostics; condition; version } in
   Hashtbl.replace roots_state root updated;
   if is_new then Lwt_condition.broadcast added ();
-  if broadcasting then
-    Lwt_condition.broadcast condition (Server_types.update updated);
+  if broadcasting then Server_types.broadcast_update updated;
   updated

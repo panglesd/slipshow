@@ -1,7 +1,14 @@
+(** What is broadcast to the previews of a root. *)
+type event =
+  | Updated of Proto.Server_to_client.t Lazy.t
+      (** The root has changed. Rendering it is expensive, so it is only done if
+          a preview forces the value. *)
+  | Message of Proto.Server_to_client.t
+
 type root = {
   units : Slipshow.Ast.units;
   diagnostics : Diagnosis.t list;
-  condition : Proto.Server_to_client.t Lwt_condition.t;
+  condition : event Lwt_condition.t;
   version : string;
 }
 
@@ -25,3 +32,11 @@ let update (root : root) =
     { Proto.content = (content, warnings); version = root.version }
   in
   Proto.Server_to_client.Update content
+
+(** Send a message to all previews of a root *)
+let broadcast (root : root) msg =
+  Lwt_condition.broadcast root.condition (Message msg)
+
+(** Tell all previews of a root that it has changed *)
+let broadcast_update (root : root) =
+  Lwt_condition.broadcast root.condition (Updated (lazy (update root)))

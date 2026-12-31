@@ -1,7 +1,7 @@
 type root = Server_types.root = {
   units : Slipshow.Ast.units;
   diagnostics : Diagnosis.t list;
-  condition : Proto.Server_to_client.t Lwt_condition.t;
+  condition : Server_types.event Lwt_condition.t;
   version : string;
 }
 
