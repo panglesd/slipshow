@@ -312,6 +312,7 @@ let handle_message previewer msg =
   | Proto.Server_to_client.Pong -> ()
   | Update data ->
       if not @@ String.equal previewer.version data.version then (
+        guard_open_recording_panel previewer @@ fun () ->
         previewer.version <- data.version;
         preview_compiled previewer data.content)
   | Control (Movement Forward) -> next previewer
